@@ -21,6 +21,8 @@ public interface IStore
     Record[] Records(string documentId);
     Citation[] Citations(string[] scope, string[] chunks);
     int ChunkCount();
+    DocumentRange? Range(string[] scope, string id, int offset, int length);
+    Citation[] Neighbors(string[] scope, string id, int count);
     void Acknowledge(long sequence);
     void Publish(string generation);
     void Register(string collectionId, Source source);

@@ -26,6 +26,27 @@ public sealed partial class Store
         Query(SelectRecords + Scope + " AND k.id IN (SELECT value FROM json_each($ids))", r => Citation.From(ReadRecord(r)),
             Allowed(scope), ("$ids", JsonSerializer.Serialize(chunks, StorageJson.Default.StringArray))).ToArray();
 
+    public Citation[] Neighbors(string[] scope, string id, int count) =>
+        Query(SelectRecords + Scope + """
+            AND EXISTS(SELECT 1 FROM chunks anchor WHERE anchor.id=$id AND anchor.document=k.document
+              AND anchor.revision=k.revision AND k.ordinal BETWEEN anchor.ordinal-$n AND anchor.ordinal+$n)
+            ORDER BY k.ordinal
+            """, r => Citation.From(ReadRecord(r)), Allowed(scope), ("$id", id), ("$n", count)).ToArray();
+
+    public DocumentRange? Range(string[] scope, string id, int offset, int length) =>
+        Query("SELECT " + Columns + ",d.text" + FromDocuments + " WHERE d.id=$id AND " + Scope, r =>
+        {
+            var text = r.GetString(9);
+            if (offset > text.Length || (offset < text.Length && char.IsLowSurrogate(text[offset])))
+                throw new ArgumentException("Offset must be a character boundary inside the document.");
+            int end = offset + Math.Min(text.Length - offset, length);
+            if (end < text.Length && char.IsLowSurrogate(text[end]))
+                end--;
+            if (end == offset && offset < text.Length)
+                throw new ArgumentException("Increase length to fit the next character.");
+            return new DocumentRange(ReadDocument(r), offset, end - offset, text.Length, text[offset..end]);
+        }, ("$id", id), Allowed(scope)).SingleOrDefault();
+
     public void Acknowledge(long sequence) => Transaction(() =>
     {
         Execute("UPDATE state SET sequence=$sequence", ("$sequence", sequence));

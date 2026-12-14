@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 07. Bind read-only scoped MCP tools and exercise a running session.
+**Next step** — 08. Verify the local E5 adapter and model discovery.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -18,8 +18,8 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 04 | Document commands and durable changes | 02, 03 | Done |
 | 05 | Keyword search and index recovery | 04 | Done |
 | 06 | Folder synchronization | 05 | Done |
-| 07 | Read-only MCP session | 05 | In progress |
-| 08 | Local embedding profile and discovery | 02, 03 | Planned |
+| 07 | Read-only MCP session | 05 | Done |
+| 08 | Local embedding profile and discovery | 02, 03 | In progress |
 | 09 | Model installation and removal | 08 | Planned |
 | 10 | Vector indexing and model activation | 05, 08 | Planned |
 | 11 | Semantic and hybrid retrieval | 07, 10 | Planned |
@@ -168,3 +168,7 @@ Implemented scoped BM25 over title, heading and text, SQLite validation and refi
 ### 2026-12-14 — Step 06 — Done
 
 Shared import traversal and sync detection. Dry runs skip registration, status writes, pruning and queue recovery. The first snapshot comparison found that SQLite ReadOnly creates WAL sidecars. Added a shared writer guard and immutable access when checkpointed. python3 tests/integration/cli.py now passes both suites, comparing all file sizes and modification times, rename and per-source pruning, unreadable content, unavailable roots, manual removal/reimport and unchanged resync.
+
+### 2026-12-14 — Step 07 — Done
+
+Added five explicit tools with generated JSON output, paginated lists, bounded text and neighbors, startup ID snapshots and subset checks. python3 tests/integration/mcp.py McpTests against a read-only copy of the linux-x64 NativeAOT publish passed 4 suites, including the keyword workflow with disconnected source, live sync and restart, direct ID denial, invalid scope, one/several/all collections and recreation. Debug MCP checks passed too. Network monitoring follows in 12.

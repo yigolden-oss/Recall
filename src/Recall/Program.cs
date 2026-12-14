@@ -16,6 +16,7 @@ internal static partial class Program
         var root = new RootCommand("Recall — local document search and MCP server") { Json, CollectionCommands() };
         AddDocuments(root);
         AddSearch(root);
+        root.Add(Mcp.Command());
         return await root.Parse(args).InvokeAsync();
     }
 
@@ -122,4 +123,8 @@ internal static partial class Program
 [JsonSerializable(typeof(Changes))]
 [JsonSerializable(typeof(Document[]))]
 [JsonSerializable(typeof(SearchResult))]
+[JsonSerializable(typeof(CollectionSummary[]))]
+[JsonSerializable(typeof(DocumentRange))]
+[JsonSerializable(typeof(DocumentPage))]
+[JsonSerializable(typeof(Context))]
 internal partial class Output : JsonSerializerContext;
