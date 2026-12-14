@@ -18,11 +18,20 @@ public sealed class E5 : IEncoder, IDisposable
     // See tests/benchmark/calibrate.py for the labeled calibration set.
     public float MinimumSimilarity => _manifest.GraphSha256 == Fp32 ? 0.795f : 0.800f;
 
+    static E5()
+    {
+        // Device discovery runs before session logging settings take effect.
+        var options = new EnvironmentCreationOptions
+        {
+            logLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
+        };
+        OrtEnv.CreateInstanceWithOptions(ref options).DisableTelemetryEvents();
+    }
+
     internal E5(string directory, Manifest manifest)
     {
         _manifest = manifest;
         Profile = _manifest.Profile;
-        OrtEnv.Instance().DisableTelemetryEvents();
         using var options = new SessionOptions
         {
             IntraOpNumThreads = Math.Min(Environment.ProcessorCount, 4),
