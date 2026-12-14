@@ -1,7 +1,7 @@
 @inherits CollectionPage
 @implements IDisposable
 
-<div class="page-head sync-head">
+<div class="page-head">
     <h1 tabindex="-1">Sync</h1>
     @if (Folders && Api.CanManage)
     {
@@ -37,7 +37,7 @@ else
             <p class="muted">Choose the local folder that corresponds to this source. Recall uses the path for this sync only.</p>
             <form class="sync-form" @onsubmit="Preview" @onsubmit:preventDefault>
                 <label class="field">Folder source
-                    <select @bind="sourceName" @bind:after="Reset" disabled="@(loading || State.Busy)">
+                    <select @bind="sourceName" @bind:after="SourceChanged" disabled="@(loading || State.Busy)">
                         @if (sourceName == null)
                         {
                             <option value="">Select a source</option>
@@ -161,6 +161,12 @@ else
     {
         var folders = Current.Sources.Where(s => s.Folder).ToArray();
         if (folders.Length == 1) sourceName = folders[0].Name;
+    }
+
+    void SourceChanged()
+    {
+        path = "";
+        Reset();
     }
 
     void Reset()

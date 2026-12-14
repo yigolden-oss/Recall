@@ -170,6 +170,8 @@ class Writes(Web):
             self.denied([("POST", "/collections"), ("DELETE", c), ("POST", c + "/reindex"),
                          ("POST", c + "/sources"), ("POST", d + "/update"), ("DELETE", d)])
             self.assertEqual(before, self.api(c))
+            self.api(d + "/update", "POST", {}, self.token, status=400)
+            self.api(d + "/update", "POST", {"path": "note.txt"}, self.token, status=400)
             self.assertEqual(1, self.write(d + "/update", {"path": str(path)})["changes"]["unchanged"])
             path.write_text("new sparrow")
             self.assertEqual(2, self.write(d + "/update?revision=1", {"path": str(path)})["revision"])
@@ -456,6 +458,23 @@ class Reads(Web):
 
 
 class Synchronization(Web):
+    def test_preview_bound_to_path_and_source(self):
+        first = self.cwd / "first"
+        second = self.cwd / "second"
+        first.mkdir()
+        second.mkdir()
+        c = "/collections/" + self.data("collection", "create", "a")["id"]
+        with self.serve():
+            for name in ["left", "right"]:
+                self.write(c + "/sources", {"path": str(first), "source": name})
+            self.assertEqual(["left", "right"], [s["name"] for s in self.api(c)["sources"]])
+            body = {"path": str(first), "source": "left"}
+            plan = self.api(c + "/sync/preview", "POST", body, self.token)
+            for changes in [{"path": str(second)}, {"source": "right"}, {"prune": True}]:
+                reply = self.api(c + "/sync", "POST", {**body, **changes, "digest": plan["digest"]}, self.token, status=409)
+                self.assertEqual("plan_changed", reply["code"])
+            self.assertEqual(0, self.api(c)["documents"])
+
     def test_preview_apply(self):
         source = self.cwd / "manuals"
         source.mkdir()

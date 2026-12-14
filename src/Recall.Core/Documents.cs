@@ -73,7 +73,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         }
 
         source ??= new Source(Id.New("src"), sourceName, folder, null);
-        var docs = Previous(collection, source);
+        Dictionary<string, Document> docs = Previous(collection, source);
         var result = new Changes();
         if (folder)
         {

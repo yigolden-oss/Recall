@@ -313,6 +313,43 @@ class Browser(BrowserCase):
             doc, = self.data("list", "Library")
             self.assertEqual(doc["revision"], 2)
 
+    def test_sync_named_source(self):
+        folder = self.cwd / "original"
+        folder.mkdir()
+        (folder / "guide.txt").write_text("Reference text")
+        self.cli("collection", "create", "Library")
+        self.cli("add", "Library", folder, "--source", "first")
+        with self.serve():
+            page = self.open()
+            page.get_by_label("Add file or folder").click()
+            page.get_by_role("button", name="Add folder", exact=True).click()
+            page.locator(".prompt-content input").last.fill("second")
+            self.confirm(page, "Add folder", folder)
+            expect(page.locator(".record")).to_have_count(2)
+            moved = folder.rename(self.cwd / "relocated")
+            (moved / "guide.txt").write_text("Updated reference")
+            page.get_by_role("link", name="Preview sync", exact=True).click()
+            source = page.get_by_label("Folder source")
+            path = page.get_by_label("Absolute folder path")
+            preview = page.get_by_role("button", name="Preview", exact=True)
+            apply = page.get_by_role("button", name="Apply sync", exact=True)
+            expect(preview).to_be_disabled()
+            source.select_option("first")
+            path.fill(str(moved))
+            preview.click()
+            expect(page.locator(".path-row.updated")).to_have_count(1)
+            source.select_option("second")
+            expect(path).to_have_value("")
+            expect(apply).to_be_disabled()
+            path.fill(str(moved))
+            preview.click()
+            expect(page.locator(".review")).to_contain_text("second")
+            apply.click()
+            self.confirm(page, "Apply sync")
+            expect(page.locator(".operation")).to_contain_text("1 updated")
+            revisions = {d["sourceName"]: d["revision"] for d in self.data("list", "Library")}
+            self.assertEqual({"first": 1, "second": 2}, revisions)
+
     def test_model_catalog(self):
         with self.serve():
             page = self.open()
