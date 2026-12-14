@@ -23,10 +23,11 @@ def free_port():
 
 class Web(Cli):
     @contextmanager
-    def serve(self, *args, port=None):
+    def serve(self, *args, port=None, prefix=()):
         self.port = port or free_port()
         self.origin = f"http://localhost:{self.port}"
-        with subprocess.Popen([BIN, "serve", "--port", str(self.port), *args], env=self.env, cwd=self.cwd,
+        with subprocess.Popen([*prefix, BIN, "serve", "--port", str(self.port), *args], env=self.env, cwd=self.cwd,
+                              start_new_session=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
             try:
                 if "listening" not in process.stdout.readline():
@@ -37,7 +38,8 @@ class Web(Cli):
                 self.token = match.group(1)
                 yield
             finally:
-                process.send_signal(signal.SIGINT)
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGINT)
                 out, err = process.communicate(timeout=30)
                 self.assertEqual(0, process.returncode, err)
                 self.assertNotIn(getattr(self, "token", "sentinel"), out + err)
@@ -66,7 +68,6 @@ class Web(Cli):
         self.assertEqual("no-store", headers["Cache-Control"])
         return json.loads(body) if body else None
 
-
     def start(self, path, body=None, method="POST"):
         headers, data = self.request("/api" + path, method, body, token=self.token, status=202)
         result = json.loads(data)
@@ -86,12 +87,26 @@ class Web(Cli):
             time.sleep(.03)
         self.fail("Operation did not finish")
 
+    def snapshot(self):
+        return {p.relative_to(self.home): (p.stat().st_mtime_ns, p.stat().st_size)
+                for p in self.home.rglob("*") if p.is_file()}
+
+    def read_matrix(self, path, data=None, status=200):
+        method = "POST" if data is not None else "GET"
+        result = self.api(path, method, data, status=status)
+        for token in ("invalid", self.token):
+            self.assertEqual(result, self.api(path, method, data, token=token, status=status))
+        for headers in ({"Host": "example.org"}, {"Origin": "https://example.org"}, {"Sec-Fetch-Site": "cross-site"}):
+            self.api(path, method, data, headers=headers, token=self.token, status=403)
+        return result
+
     def denied(self, routes):
         for method, path in routes:
             for token in (None, "invalid"):
                 with self.subTest(method=method, route=path):
                     self.api(path, method, b"{", token=token, status=401)
-            self.api(path, method, b"{", token=self.token, headers={"Origin": "https://example.net"}, status=403)
+            for headers in ({"Host": "example.org"}, {"Origin": "https://example.net"}, {"Sec-Fetch-Site": "cross-site"}):
+                self.api(path, method, b"{", token=self.token, headers=headers, status=403)
 
 
 class Writes(Web):
@@ -106,6 +121,7 @@ class Writes(Web):
             self.api(c + "/sources", "POST", {"path": "note.txt"}, self.token, status=400)
             self.api(c + "/sources", "POST", {"path": str(path), "folder": True}, self.token, status=400)
             result = self.write(c + "/sources", {"path": str(path)})
+            self.read_matrix(result["statusUrl"][4:])
             self.assertEqual(1, result["revision"])
             self.assertEqual(1, result["changes"]["added"])
             d = c + "/documents/" + result["documentId"]
@@ -168,7 +184,7 @@ class Hosting(Web):
             self.api("/access", headers={"Origin": self.origin})
             token = self.token
             self.assertEqual(0o600, (self.home / "management.token").stat().st_mode & 0o777)
-            self.assertIn("--port", self.cli("serve", "--port", str(self.port), ok=False))
+            self.assertIn("--port", self.cli("serve", "--port", str(self.port), "--rotate-token", ok=False))
         with self.serve():
             self.assertEqual(token, self.token)
         with self.serve("--rotate-token"):
@@ -176,6 +192,20 @@ class Hosting(Web):
             self.assertEqual(access, self.api("/access", token=token))
         (self.home / "management.token").chmod(0o644)
         self.assertIn("private", self.cli("serve", "--port", str(self.port), ok=False))
+
+    def test_live_rotation(self):
+        with self.serve():
+            first_port, old_token = self.port, self.token
+            with self.serve("--rotate-token"):
+                self.assertNotEqual(old_token, self.token)
+                self.port = first_port
+                self.api("/collections", "POST", {"name": "old"}, token=old_token, status=401)
+                self.assertEqual("manage", self.api("/access", token=self.token)["mode"])
+                token_file = self.home / "management.token"
+                token_file.chmod(0o644)
+                self.assertEqual("read-only", self.api("/access", token=self.token)["mode"])
+                self.api("/collections", "POST", {"name": "unsafe"}, token=self.token, status=401)
+                self.assertFalse(self.api("/collections")["collections"])
 
     def test_startup(self):
         copy = self.cwd / "install"
@@ -225,6 +255,51 @@ class Hosting(Web):
 
 
 class Reads(Web):
+    def test_read_only(self):
+        import sqlite3
+        folder = self.cwd / "library"
+        folder.mkdir()
+        (folder / "one.md").write_text("Swallow migration")
+        other = folder / "two.txt"
+        other.write_text("Early spring")
+        c = "/collections/" + self.data("collection", "create", "birds")["id"]
+        self.cli("add", "birds", folder)
+        hit, = self.data("search", "birds", "Swallow")["results"]
+        d = c + "/documents/" + hit["documentId"]
+        # Simulate an interrupted index acknowledgement. Serve and reads must leave it pending.
+        with sqlite3.connect(self.home / "recall.db") as db:
+            db.execute("CREATE TRIGGER fail_ack BEFORE DELETE ON pending BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
+        db.close()
+        other.write_text("Midwinter")
+        self.cli("update", "birds", other, ok=False)
+        with sqlite3.connect(self.home / "recall.db") as db:
+            db.execute("DROP TRIGGER fail_ack")
+        db.close()
+        with self.serve():
+            original = self.snapshot()
+            self.read_matrix("/collections")
+            self.assertEqual(1, self.read_matrix(c)["pending"])
+            self.read_matrix(c + "/documents")
+            self.read_matrix(d)
+            self.read_matrix(c + "/chunks/" + hit["chunkId"])
+            result = self.read_matrix(c + "/search", {"query": "Swallow"})
+            self.assertTrue(result["incomplete"])
+            self.assertEqual([hit], result["results"])
+            self.read_matrix(c + "/sync/preview", {"prune": True})
+            catalog = self.read_matrix("/models")
+            m = "/models/" + catalog["catalog"][0]["key"]
+            self.read_matrix(m, status=404)
+            self.read_matrix("/operations/unknown", status=404)
+            self.denied([("POST", "/collections"), ("DELETE", c), ("POST", c + "/reindex"),
+                         ("POST", c + "/sources"), ("POST", d + "/update"), ("DELETE", d),
+                         ("POST", c + "/sync"), ("POST", "/models/install"), ("POST", "/models/download"),
+                         ("POST", m + "/use"), ("DELETE", m)])
+            self.assertEqual(original, self.snapshot())
+            self.assertEqual(1, self.api(c)["pending"])
+            self.write(c + "/reindex")
+            self.assertEqual(0, self.api(c)["pending"])
+            self.assertEqual("ready", self.api(c)["indexStatus"])
+
     def test_knowledge(self):
         folder = self.cwd / "source"
         folder.mkdir()
@@ -294,15 +369,12 @@ class Synchronization(Web):
         def apply(plan):
             return self.write(url, {"prune": plan["prune"], "digest": plan["digest"]})["changes"]
 
-        def snapshot():
-            return {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in self.home.rglob("*") if p.is_file()}
-
         with self.serve():
             self.denied([("POST", url)])
-            before = snapshot()
+            before = self.snapshot()
             self.api(url + "/preview", "POST", {"path": str(self.cwd)}, status=400)
             plan = preview()
-            self.assertEqual(before, snapshot())
+            self.assertEqual(before, self.snapshot())
             self.assertEqual(plan["totals"], self.data("sync", "a", "--dry-run"))
             self.assertEqual("a red balloon", self.data("search", "a", "balloon")["results"][0]["content"])
             self.assertEqual(plan["totals"], apply(plan))
@@ -370,7 +442,7 @@ class ModelRoutes(Web):
         with self.serve():
             url = "/models/" + INT8
             self.write("/models/install", {"path": str(models / "int8-v1")})
-            self.assertFalse(self.api(url)[0]["active"])
+            self.assertFalse(self.read_matrix(url)[0]["active"])
             self.write(url + "/use")
             self.assertTrue(self.api("/collections")["hybridAvailable"])
             self.assertTrue(self.api(url)[0]["active"])

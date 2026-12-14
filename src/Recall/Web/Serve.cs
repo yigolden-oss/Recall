@@ -40,6 +40,36 @@ internal static class Serve
         return command;
     }
 
+    private static async Task<Store> StartAsync(Workspace home, WebApplication app, string origin, ManagementAccess access, bool rotate, CancellationToken cancellation)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(home.Home, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        access.CheckHome();
+        using IDisposable writer = home.LockWriter();
+        using var models = new Models(home);
+        var anchor = new Store(home, true, models.Initial);
+        try
+        {
+            try
+            {
+                await app.StartAsync(cancellation);
+            }
+            catch (IOException e)
+            {
+                throw new IOException($"Cannot listen on {origin}. Choose another port with recall serve --port <number>.", e);
+            }
+            access.Initialize(rotate);
+            return anchor;
+        }
+        catch
+        {
+            anchor.Dispose();
+            throw;
+        }
+    }
+
     private static async Task RunAsync(int port, bool rotate, CancellationToken cancellation)
     {
         if (port is < 1 or > 65535)
@@ -47,8 +77,8 @@ internal static class Serve
             throw new ArgumentException("Choose a port from 1 to 65535 with --port.");
         }
 
-        var site = new Site();
         var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
+        var site = new Site(home.Home);
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
             ContentRootPath = AppContext.BaseDirectory,
@@ -77,21 +107,9 @@ internal static class Serve
         api.Map(app);
         site.Map(app);
 
-        using (home.LockWriter())
-        {
-            using var models = new Models(home);
-            using var store = new Store(home, true, models.Initial);
-            access.Initialize(rotate);
-        }
-
-        try
-        {
-            await app.StartAsync(cancellation);
-        }
-        catch (IOException e)
-        {
-            throw new IOException($"Cannot listen on {origin}. Choose another port with recall serve --port <number>.", e);
-        }
+        // Keep the WAL sidecars initialized for the lifetime of the host.
+        // This connection holds neither a transaction nor the writer lease.
+        using Store anchor = await StartAsync(home, app, origin, access, rotate, cancellation);
         Console.WriteLine($"Recall is listening on localhost.\nOpen {origin}/?token={access.Token}\nPress Ctrl+C to stop.");
         try
         {

@@ -38,7 +38,7 @@ public sealed partial class Store
 
     public (Document[] Items, int Total) FilteredDocuments(string collectionId, string filter, int offset, int limit)
     {
-        const string from = FromDocuments + """
+        const string Filtered = FromDocuments + """
              JOIN sources s ON s.id=d.source
              WHERE d.collection=$id AND instr(lower(CASE WHEN s.folder THEN rtrim(s.root, '/') || '/' || d.path ELSE s.root END),lower($filter))>0
             """;
@@ -46,8 +46,8 @@ public sealed partial class Store
         Execute("BEGIN");
         try
         {
-            int count = One("SELECT count(*)" + from, r => r.GetInt32(0), ("$id", collectionId), ("$filter", filter));
-            List<Document> page = Query("SELECT " + Columns + from + " ORDER BY d.path,s.root,d.id LIMIT $limit OFFSET $offset",
+            int count = One("SELECT count(*)" + Filtered, r => r.GetInt32(0), ("$id", collectionId), ("$filter", filter));
+            List<Document> page = Query("SELECT " + Columns + Filtered + " ORDER BY d.path,s.root,d.id LIMIT $limit OFFSET $offset",
                 ReadDocument, ("$id", collectionId), ("$filter", filter), ("$limit", limit), ("$offset", offset));
             return ([.. page], count);
         }

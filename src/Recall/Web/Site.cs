@@ -14,18 +14,33 @@ internal sealed class Site
 
     public string ImportMapHash { get; }
 
-    public Site()
+    public Site(string home)
     {
         string root = Path.Combine(AppContext.BaseDirectory, "web");
+        string relative = Path.GetRelativePath(root, home);
+        if (relative != ".." && !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Choose a RECALL_HOME outside the web asset directory.");
+        }
         if (Directory.Exists(root) && new DirectoryInfo(root).LinkTarget == null)
         {
             var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
             foreach (string file in Directory.EnumerateFiles(root, "*", options))
             {
-                _files.Add("/" + Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'), file);
+                string path = "/" + Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
+                string asset = Path.GetExtension(path) is ".br" or ".gz" ? path[..^3] : path;
+                if (asset is "/index.html" or "/bootstrap.js" or "/Recall.Web.styles.css" or "/css/app.css" or "/recall.svg" or "/library.svg" ||
+                    ((asset.StartsWith("/_framework/", StringComparison.Ordinal) || asset.StartsWith("/_content/", StringComparison.Ordinal))
+                     && Path.GetExtension(asset) is ".wasm" or ".dat" or ".js" or ".css" or ".map" or ".json"))
+                {
+                    _files.Add(path, file);
+                }
             }
         }
-        if (!_files.ContainsKey("/index.html") || !_files.ContainsKey("/_framework/blazor.webassembly.js"))
+        string[] required = ["/index.html", "/bootstrap.js", "/css/app.css", "/Recall.Web.styles.css", "/_framework/blazor.webassembly.js",
+            "/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.lib.module.js"];
+        if (required.Any(path => !_files.ContainsKey(path)) ||
+            !_files.Keys.Any(path => path.StartsWith("/_framework/Recall.Web.") && path.EndsWith(".wasm")))
         {
             throw new FileNotFoundException("Missing web assets. Install the complete web/ directory beside recall.");
         }

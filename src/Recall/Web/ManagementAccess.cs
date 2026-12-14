@@ -14,10 +14,10 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
     private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private readonly string _file = Path.Combine(home.Home, "management.token");
     public string WorkspaceId { get; } = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(home.Home)))[..32];
-    public string Token { get; private set; } = "";
+    private volatile string? _launchToken;
+    public string? Token => _launchToken;
 
-    // Called under the workspace writer lock. Never expose a partially written token.
-    public void Initialize(bool rotate)
+    private FileInfo CheckPermissions()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -31,6 +31,19 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
         if (info.LinkTarget != null || (info.Exists && info.UnixFileMode != Private))
         {
             throw new UnauthorizedAccessException("The workspace management token must be a private file (mode 0600).");
+        }
+        return info;
+    }
+
+    public void CheckHome() => CheckPermissions();
+
+    // Called after binding under the workspace writer lock. A port conflict must not rotate credentials.
+    public void Initialize(bool rotate)
+    {
+        FileInfo info = CheckPermissions();
+        if (OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException();
         }
         if (!info.Exists || rotate)
         {
@@ -55,20 +68,36 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
                 File.Delete(temp);
             }
         }
-        info.Refresh();
-        if (info.Length != 43 || info.UnixFileMode != Private ||
+        _launchToken = ReadToken();
+    }
+
+    private string ReadToken()
+    {
+        FileInfo info = CheckPermissions();
+        if (!info.Exists || info.Length != 43 ||
             File.ReadAllText(_file) is not { Length: 43 } value || value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
         {
             throw new InvalidDataException("Invalid management token. Check its permissions and restart with --rotate-token.");
         }
-        Token = value;
+        return value;
     }
 
     public bool Valid(HttpRequest request)
     {
         string header = request.Headers.Authorization.ToString();
-        return header.Length == 50 && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(header[7..]), Encoding.ASCII.GetBytes(Token));
+        if (header.Length != 50 || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        try
+        {
+            // A second host can rotate the token for this same workspace.
+            return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(header[7..]), Encoding.ASCII.GetBytes(ReadToken()));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
     }
 
     public async Task GuardAsync(HttpContext context, RequestDelegate next)
@@ -85,6 +114,11 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
             (request.Path.StartsWithSegments("/api") && request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "none" or "same-origin")))
         {
             await Error(context, 403, "origin", "Use the local Recall address printed by the server.");
+            return;
+        }
+        if (_launchToken == null)
+        {
+            await Error(context, 503, "starting", "The workspace is starting. Try again shortly.");
             return;
         }
         if (context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() == null && !Valid(request))
