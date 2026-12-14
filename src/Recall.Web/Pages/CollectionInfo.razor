@@ -1,0 +1,140 @@
+@using System.Text.Json
+<div class="page-head">
+    <h1 tabindex="-1">Collection</h1>
+    <div class="actions">
+        <button class="icon" aria-label="Refresh collection" title="Refresh collection" @onclick="State.Refresh"><Glyph Value="@(new I.ArrowClockwise())" /></button>
+        @if (Api.CanManage)
+        {
+            <AddMenu />
+        }
+    </div>
+</div>
+<div class="scroll" data-scroll="info">
+    <div class="info-grid">
+        <div class="stack">
+            <section class="panel card">
+                <div class="row">
+                    <span class="tile"><Glyph Value="@(new I.Library())" Size="24px" /></span>
+                    <div class="row-text">
+                        <h2>@Current.Name</h2>
+                        <code class="muted">@Current.Id</code>
+                    </div>
+                    <button class="icon" aria-label="Copy collection ID" title="Copy collection ID" @onclick="@(() => State.Copy(Current.Id, "Collection ID"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
+                </div>
+                <div class="metrics">
+                    <div><span>Documents</span><strong>@Current.Documents</strong></div>
+                    <div><span>Sources</span><strong>@Current.Sources.Length</strong></div>
+                    <div><span>Pending</span><strong>@Current.Pending</strong></div>
+                </div>
+                <div class="row spaced">
+                    <span class="badge @(Current.IndexStatus == "ready" ? "" : "issue")"><i class="dot"></i>Index @Current.IndexStatus</span>
+                    @if (Api.CanManage)
+                    {
+                        <button class="button" disabled="@State.Busy" @onclick="State.Reindex"><Glyph Value="@(new I.ArrowSync())" Size="17px" /> Rebuild index</button>
+                    }
+                </div>
+                @if (State.Library!.IndexStatus != "ready")
+                {
+                    <p class="alert">Search may be incomplete. Rebuild the shared index from stored text to restore coverage.</p>
+                }
+            </section>
+            <section class="panel card">
+                <div class="row spaced">
+                    <h2>Registered sources</h2>
+                    @if (Current.Sources.Any(s => s.Folder))
+                    {
+                        <a class="inline-link" href="@State.Link("sync")">Preview sync <Glyph Value="@(new I.ArrowRight())" Size="16px" /></a>
+                    }
+                </div>
+                @if (Current.Sources.Length == 0)
+                {
+                    <p class="muted">No files or folders registered.</p>
+                }
+                else
+                {
+                    <FluentDataGrid TGridItem="SourceView" ItemsProvider="Sources" GridTemplateColumns="minmax(0, 1fr) 122px" MultiLine="true" Class="sources" @key="Current">
+                        <TemplateColumn Title="Path">
+                            <span class="source">
+                                <Glyph Value="@(context.Folder ? (Icon)new I.Folder() : new I.Document())" Size="18px" />
+                                <span>@context.Root</span>
+                            </span>
+                        </TemplateColumn>
+                        <TemplateColumn Title="Scan">
+                            <span class="muted">@(context.Folder ? context.ScanStatus ?? "Not scanned" : "Single file")</span>
+                        </TemplateColumn>
+                    </FluentDataGrid>
+                }
+            </section>
+            @if (Api.CanManage)
+            {
+                <section class="panel card row spaced">
+                    <div class="row-text"><h3>Remove collection</h3><p class="muted">Original files stay on disk.</p></div>
+                    <button class="button danger" disabled="@State.Busy" @onclick="State.DeleteCollection"><Glyph Value="@(new I.Delete())" Size="17px" />Remove</button>
+                </section>
+            }
+        </div>
+        <section class="panel card">
+            <div class="row">
+                <span class="tile"><Glyph Value="@(new I.PlugConnected())" Size="22px" /></span>
+                <h2>Connect an MCP client</h2>
+            </div>
+            <p>Your client starts a separate Recall process over stdio. It can search stored documents and read citations without this browser or web server.</p>
+            @if (State.Library.Collections.Length > 1 && !all)
+            {
+                <details class="metadata">
+                    <summary>Include other collections (@others.Count) <Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
+                    @foreach (var c in State.Library.Collections.Where(c => c.Id != Current.Id))
+                    {
+                        <label class="check"><input type="checkbox" checked="@others.Contains(c.Name)" @onchange="@(() => Toggle(c.Name))" />@c.Name</label>
+                    }
+                </details>
+            }
+            <label class="check"><input type="checkbox" @bind="all" />All collections at MCP startup</label>
+            <div class="config">
+                <div class="row spaced">
+                    <strong>Client configuration</strong>
+                    <button class="inline-link" @onclick="@(() => State.Copy(Configuration, "Configuration"))"><Glyph Value="@(new I.Copy())" Size="16px" />Copy</button>
+                </div>
+                <pre tabindex="0">@Configuration</pre>
+            </div>
+            <p class="muted hint">Restart the MCP client after adding or recreating a collection to update its access.</p>
+        </section>
+    </div>
+</div>
+
+@code {
+    CollectionView Current => State.Current!;
+    bool all;
+    readonly HashSet<string> others = [];
+
+    ValueTask<GridItemsProviderResult<SourceView>> Sources(GridItemsProviderRequest<SourceView> request)
+        => ValueTask.FromResult(GridItemsProviderResult.From(Current.Sources, Current.Sources.Length));
+
+    void Toggle(string name)
+    {
+        if (!others.Remove(name)) others.Add(name);
+    }
+
+    string Configuration
+    {
+        get
+        {
+            var library = State.Library!;
+            var args = new List<string> { "mcp" };
+            if (all)
+            {
+                args.Add("--all");
+            }
+            else
+            {
+                foreach (var c in library.Collections.Where(c => c.Id == Current.Id || others.Contains(c.Name)))
+                {
+                    args.Add("--collection");
+                    args.Add(c.Name);
+                }
+            }
+            var runner = new McpRunner(library.Executable, [.. args], new McpSettings(library.Home));
+            return JsonSerializer.Serialize(new McpConfiguration(new McpServers(runner)), ConfigJson.Default.McpConfiguration);
+        }
+    }
+}

@@ -29,6 +29,11 @@
                 <p class="muted">@(filter == "" ? "No collections yet" : "No collections found")</p>
             }
         </div>
+        @if (Api.CanManage)
+        {
+            <hr />
+            <button class="choice inline-link" @onclick="State.NewCollection" disabled="@State.Busy"><Glyph Value="@(new I.Add())" />New collection</button>
+        }
     </section>
 </details>
 

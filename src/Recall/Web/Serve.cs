@@ -93,6 +93,13 @@ internal static class Serve
             throw new IOException($"Cannot listen on {origin}. Choose another port with recall serve --port <number>.", e);
         }
         Console.WriteLine($"Recall is listening on localhost.\nOpen {origin}/?token={access.Token}\nPress Ctrl+C to stop.");
-        await app.WaitForShutdownAsync(cancellation);
+        try
+        {
+            await app.WaitForShutdownAsync(cancellation);
+        }
+        finally
+        {
+            await api.Drain();
+        }
     }
 }

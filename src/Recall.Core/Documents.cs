@@ -101,6 +101,15 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         return result;
     }
 
+    public Changes Update(Collection collection, Document document)
+    {
+        Source source = collection.Sources.Single(s => s.Id == document.SourceId);
+        string path = source.Folder ? Path.Combine(source.Root, document.Path) : source.Root;
+        var result = new Changes();
+        Import(collection, source, document.Path, path, document, result, false);
+        return result;
+    }
+
     public Changes Sync(Collection collection, bool dryRun, bool prune)
     {
         var result = new Changes();

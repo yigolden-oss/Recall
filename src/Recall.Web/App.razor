@@ -25,7 +25,7 @@
     }
     else
     {
-        <section @key="State.Current.Id" class="workspace">
+        <section @key="(State.Current.Id, State.DataVersion)" class="workspace">
             @switch (State.Page)
             {
                 case "search":
@@ -35,7 +35,7 @@
                     <h1>Sync</h1>
                     break;
                 case "info":
-                    <h1>Collection</h1>
+                    <CollectionInfo />
                     break;
                 default:
                     <Documents DocumentId="@State.DocumentId" Anchor="@State.Anchor" />

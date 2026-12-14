@@ -29,13 +29,13 @@ public sealed record Workspace(string Home)
         return new Workspace(Path.GetFullPath(value));
     }
 
-    public IDisposable LockWriter()
+    public IDisposable LockWriter(int timeout = 30000)
     {
         Directory.CreateDirectory(Home);
-        return OpenLock(Path.Combine(Home, "writer.lock"), true);
+        return OpenLock(Path.Combine(Home, "writer.lock"), true, timeout: timeout);
     }
 
-    public static FileStream OpenLock(string path, bool exclusive, bool create = true)
+    public static FileStream OpenLock(string path, bool exclusive, bool create = true, int timeout = 30000)
     {
         long start = Environment.TickCount64;
         while (true)
@@ -45,7 +45,7 @@ public sealed record Workspace(string Home)
                 return new FileStream(path, create ? FileMode.OpenOrCreate : FileMode.Open,
                     exclusive ? FileAccess.ReadWrite : FileAccess.Read, exclusive ? FileShare.None : FileShare.Read);
             }
-            catch (IOException e) when (e is not FileNotFoundException and not DirectoryNotFoundException && Environment.TickCount64 - start < 30000)
+            catch (IOException e) when (e is not FileNotFoundException and not DirectoryNotFoundException && Environment.TickCount64 - start < timeout)
             {
                 Thread.Sleep(50);
             }

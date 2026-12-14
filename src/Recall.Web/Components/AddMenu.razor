@@ -1,0 +1,9 @@
+<details class="popup add-menu">
+    <summary class="button primary" aria-label="Add file or folder">
+        <Glyph Value="@(new I.Add())" Size="18px" />Add<Glyph Value="@(new I.ChevronDown())" Size="15px" />
+    </summary>
+    <div class="popover right">
+        <button class="choice" @onclick="@(() => State.Add(false))" disabled="@State.Busy"><Glyph Value="@(new I.DocumentAdd())" />Add file</button>
+        <button class="choice" @onclick="@(() => State.Add(true))" disabled="@State.Busy"><Glyph Value="@(new I.FolderAdd())" />Add folder</button>
+    </div>
+</details>

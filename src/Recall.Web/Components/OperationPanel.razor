@@ -1,0 +1,44 @@
+@if (State.Operation is { } op)
+{
+    <section class="operation @(op.Error == null && op.Changes?.Failed is not > 0 ? "" : "issue")" aria-label="Operation status">
+        <div class="row">
+            @if (op.Status == "running")
+            {
+                <FluentProgressRing Width="20px" />
+            }
+            else
+            {
+                <Glyph Value="@(op.Error == null && op.Changes?.Failed is not > 0 ? (Icon)new I.CheckmarkCircle() : new I.Warning())" />
+            }
+            <div class="row-text">
+                <strong role="status">@(op.Error?.Message ?? (op.Status == "running" ? op.Phase : Outcome(op)))</strong>
+                <span title="@op.Target" class="truncate">@op.Target</span>
+            </div>
+            <span>@($"{op.ElapsedMs / 1000d:0.0} s")</span>
+            @if (op.Status != "running")
+            {
+                <button aria-label="Dismiss operation" class="icon" @onclick="State.DismissOperation"><Glyph Value="@(new I.Dismiss())" Size="16px" /></button>
+            }
+        </div>
+        @if (op.Changes is { Diagnostics.Length: > 0 } changes)
+        {
+            <details open="@(changes.Failed > 0)">
+                <summary>Diagnostics (@changes.Diagnostics.Length)</summary>
+                @foreach (string message in changes.Diagnostics)
+                {
+                    <p>@message</p>
+                }
+            </details>
+        }
+    </section>
+}
+
+@code {
+    static string Outcome(OperationView op)
+    {
+        if (op.Changes is not { } c) return op.Phase;
+        if (op.Revision != null && c.Failed == 0)
+            return $"{(c.Unchanged > 0 ? "Unchanged" : "Stored")} · rev {op.Revision}";
+        return $"{c.Added} added · {c.Updated} updated · {c.Unchanged} unchanged · {c.Missing} missing · {c.Removed} removed · {c.Failed} failed";
+    }
+}

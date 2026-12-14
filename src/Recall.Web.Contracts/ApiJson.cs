@@ -17,4 +17,7 @@ public sealed record ApiError(string Code, string Message);
 [JsonSerializable(typeof(Hits))]
 [JsonSerializable(typeof(Hit))]
 [JsonSerializable(typeof(PassageContext))]
+[JsonSerializable(typeof(CreateCollection))]
+[JsonSerializable(typeof(AddSource))]
+[JsonSerializable(typeof(OperationView))]
 public partial class ApiJson : JsonSerializerContext;

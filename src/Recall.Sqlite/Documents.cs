@@ -32,6 +32,10 @@ public sealed partial class Store
         => [.. Query("SELECT " + Columns + FromDocuments + " WHERE " + Scope + " ORDER BY c.name,d.path,d.id LIMIT $limit OFFSET $offset",
             ReadDocument, Allowed(scope), ("$limit", limit), ("$offset", offset))];
 
+    public Document? FindDocument(string collectionId, string id)
+        => Query("SELECT " + Columns + FromDocuments + " WHERE d.id=$id AND c.id=$collection",
+            ReadDocument, ("$id", id), ("$collection", collectionId)).SingleOrDefault();
+
     public (Document[] Items, int Total) FilteredDocuments(string collectionId, string filter, int offset, int limit)
     {
         const string from = FromDocuments + """

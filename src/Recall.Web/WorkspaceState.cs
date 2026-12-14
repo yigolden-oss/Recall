@@ -23,6 +23,7 @@ internal static class Ui
 internal sealed class DocumentState
 {
     public string Filter { get; set; } = "";
+    public int Position { get; set; }
     public int Offset { get; set; }
     public string? Selected { get; set; }
 }
@@ -67,6 +68,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
             Theme = stored switch { "Dark" => DesignThemeModes.Dark, "Light" => DesignThemeModes.Light, _ => DesignThemeModes.System };
             await js.InvokeVoidAsync("recall.theme", Theme.ToString());
             await Refresh();
+            if (Operation?.Status == "running") _ = Poll();
         }
         catch (RequestFailed e)
         {
@@ -82,7 +84,9 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         Notify();
     }
 
-    public async Task Refresh()
+    public Task Refresh() => Reload(null);
+
+    private async Task Reload(OperationView? finished)
     {
         int update = ++_refresh;
         try
@@ -94,7 +98,14 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
             }
             Error = null;
             Library = library;
-            await Route();
+            if (finished is { CollectionId: not null, Status: "completed" } created)
+            {
+                Navigate($"/collections/{created.CollectionId}/documents", replace: true);
+            }
+            else
+            {
+                await Route(finished?.Status == "completed");
+            }
         }
         catch (RequestFailed e)
         {
@@ -102,7 +113,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         }
     }
 
-    public async Task Route()
+    public async Task Route(bool afterWrite = false)
     {
         if (Library == null)
         {
@@ -130,7 +141,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         Anchor = DocumentId != null ? url.Fragment.TrimStart('#') : null;
         if (Page != "models" && requested != target?.Id)
         {
-            if (requested != null)
+            if (requested != null && !afterWrite)
             {
                 Error = "This collection no longer exists. The workspace has been refreshed.";
             }

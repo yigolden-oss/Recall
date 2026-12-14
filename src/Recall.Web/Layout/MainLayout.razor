@@ -41,6 +41,7 @@
                 }
             </div>
         }
+        <OperationPanel />
         @ChildContent
     </main>
     <footer class="statusbar">
@@ -62,6 +63,10 @@
         }
     </div>
 </FluentLayout>
+@if (State.Dialog != null)
+{
+    <ActionDialog @key="State.Dialog" />
+}
 <FluentToastProvider />
 <FluentDialogProvider />
 <FluentTooltipProvider />

@@ -50,7 +50,7 @@ public static class Collections
     public static Collection Require(this IEnumerable<Collection> collections, string name)
         => collections.SingleOrDefault(x => x.Name == name) ?? throw new ArgumentException($"Unknown collection '{name}'.");
 
-    public static Collection CreateCollection(this IStore store, string name)
+    public static void ValidateName(this IStore store, string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name.Any(char.IsControl))
         {
@@ -61,7 +61,11 @@ public static class Collections
         {
             throw new ArgumentException($"Collection '{name}' already exists.");
         }
+    }
 
+    public static Collection CreateCollection(this IStore store, string name)
+    {
+        store.ValidateName(name);
         store.Create(name);
         return store.Require(name);
     }

@@ -73,6 +73,13 @@
                     <dt>Processing</dt><dd>@doc.Processing</dd>
                 </dl>
             </details>
+            @if (Api.CanManage)
+            {
+                <div class="actions">
+                    <button class="button" disabled="@State.Busy" @onclick="@(() => State.Modify(doc, false))"><Glyph Value="@(new I.ArrowSync())" Size="17px" />Update from file</button>
+                    <button class="icon danger" disabled="@State.Busy" title="Remove document" aria-label="Remove document" @onclick="@(() => State.Modify(doc, true))"><Glyph Value="@(new I.Delete())" Size="18px" /></button>
+                </div>
+            }
         </div>
     }
     else if (error == null)

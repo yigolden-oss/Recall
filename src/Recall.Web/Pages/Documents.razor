@@ -2,13 +2,17 @@
 
 <div class="page-head @(DocumentId == null ? "" : "mobile-hide")">
     <h1 tabindex="-1">Documents <span class="count">@State.Current!.Documents</span></h1>
-    <div class="actions">
+    <div class="actions doc-actions">
         <FluentButton Appearance="Appearance.Stealth" Title="Refresh from storage" aria-label="Refresh from storage" OnClick="Refresh">
             <Glyph Value="@(new I.ArrowClockwise())" />
         </FluentButton>
         @if (State.Current.Sources.Any(s => s.Folder))
         {
             <a class="button secondary" href="@State.Link("sync")"><Glyph Value="@(new I.ArrowSync())" Size="18px" />Preview sync</a>
+        }
+        @if (Api.CanManage && State.Current.Documents > 0)
+        {
+            <AddMenu />
         }
     </div>
 </div>
@@ -18,6 +22,13 @@
         <img src="/library.svg" alt="" width="210" height="140" />
         <h2>No stored documents</h2>
         <p>@(Api.CanManage ? "Add a file or a folder to get started." : "Open the launch link to add files to this collection.")</p>
+        @if (Api.CanManage)
+        {
+            <div class="actions">
+                <button class="button" disabled="@State.Busy" @onclick="@(() => State.Add(false))"><Glyph Value="@(new I.DocumentAdd())" Size="18px" /> Add file</button>
+                <button class="button primary" disabled="@State.Busy" @onclick="@(() => State.Add(true))"><Glyph Value="@(new I.FolderAdd())" Size="18px" /> Add folder</button>
+            </div>
+        }
     </div>
 }
 else
@@ -42,7 +53,7 @@ else
                     @foreach (var doc in page.Documents)
                     {
                         <a @key="doc.DocumentId" class="record" aria-current="@(Selected == doc.DocumentId ? "true" : null)"
-                           href="@State.Link("documents/" + doc.DocumentId)" title="@doc.FullPath" @onclick="@(() => Memory.Selected = doc.DocumentId)">
+                           href="@State.Link("documents/" + doc.DocumentId)" title="@doc.FullPath" @onclick="@(() => Select(doc.DocumentId))">
                             <FileIcon Name="@doc.Path" />
                             <span class="row-text">
                                 <strong class="truncate">@FileName(doc.Path)</strong>
@@ -105,6 +116,12 @@ else
         }
     }
 
+    void Select(string id)
+    {
+        Memory.Selected = id;
+        Memory.Position = Array.FindIndex(page!.Documents, d => d.DocumentId == id);
+    }
+
     async Task Refresh()
     {
         await State.Refresh();
@@ -131,6 +148,7 @@ else
     async Task Move(int offset)
     {
         Memory.Offset = Math.Max(0, offset);
+        Memory.Position = 0;
         Memory.Selected = null;
         if (DocumentId != null)
         {
@@ -156,7 +174,7 @@ else
             }
             if (!page.Documents.Any(d => d.DocumentId == Memory.Selected))
             {
-                Memory.Selected = page.Documents.FirstOrDefault()?.DocumentId;
+                Memory.Selected = page.Documents.Length == 0 ? null : page.Documents[Math.Clamp(Memory.Position, 0, page.Documents.Length - 1)].DocumentId;
             }
         }
         catch (RequestFailed e) when (current == request)

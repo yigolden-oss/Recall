@@ -3,5 +3,9 @@
     <h1 tabindex="-1">@(Api.CanManage ? "Create your first collection" : "No collections yet")</h1>
     <p>@(Api.CanManage ? "Group related files in a collection to browse and search their stored text, even when the originals are offline." :
               "Open the link printed by recall serve to create a collection and add files.")</p>
+    @if (Api.CanManage)
+    {
+        <FluentButton Disabled="@State.Busy" Appearance="Appearance.Accent" OnClick="State.NewCollection"><Glyph Value="@(new I.Add())" />Create collection</FluentButton>
+    }
     <a class="inline-link" href="/models"><Glyph Value="@(new I.Cube())" Size="18px" /> Explore models</a>
 </div>

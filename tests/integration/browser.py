@@ -159,5 +159,89 @@ class Browser(Web):
             expect(page.locator(".alert")).to_contain_text("passage is no longer available")
 
 
+    def confirm(self, page, action, value=None):
+        dialog = page.locator(".prompt-content")
+        if value is not None:
+            dialog.locator("input").fill(str(value))
+        dialog.get_by_role("button", name=action, exact=True).click()
+        expect(dialog).to_have_count(0)
+
+    def test_writes(self):
+        import json
+        from cli import BIN
+        from mcp import Server
+        note = self.cwd / "test.txt"
+        note.write_text("Only the stored version")
+        with self.serve():
+            page = self.open()
+            page.get_by_text("Create collection", exact=True).first.click()
+            self.confirm(page, "Create collection", "Reports")
+            expect(page.locator(".picker summary")).to_contain_text("Reports")
+            page.get_by_text("Add file", exact=True).click()
+            self.confirm(page, "Add file", note)
+            expect(page.locator(".prose")).to_have_text("Only the stored version")
+            note.write_text("Revised")
+            page.get_by_text("Update from file", exact=True).click()
+            self.confirm(page, "Update from file")
+            expect(page.locator(".prose")).to_have_text("Revised")
+            page.get_by_label("Remove document", exact=True).click()
+            expect(page.get_by_role("button", name="Cancel")).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(page.get_by_label("Remove document", exact=True)).to_be_focused()
+            page.get_by_label("Remove document", exact=True).click()
+            self.confirm(page, "Remove document")
+            expect(page.get_by_text("No stored documents")).to_be_visible()
+            self.assertEqual(note.read_text(), "Revised")
+            page.locator(".picker summary").click()
+            page.get_by_text("New collection", exact=True).click()
+            self.confirm(page, "Create collection", "Notes")
+            expect(page.locator(".picker summary")).to_contain_text("Notes")
+            page.locator(".tab-row").get_by_text("Collection", exact=True).click()
+            config = page.locator(".config pre")
+            expect(config).to_contain_text("Notes")
+            page.locator(".metadata summary").click()
+            page.get_by_label("Reports").check()
+            expect(config).to_contain_text("Reports")
+            runner = json.loads(config.inner_text())["mcpServers"]["recall"]
+            self.assertEqual(runner["command"], str(BIN))
+            self.assertEqual(runner["env"]["RECALL_HOME"], str(self.home))
+            self.assertEqual(runner["args"][0], "mcp")
+            server = Server(self, *runner["args"][1:])
+            self.assertEqual(["Notes", "Reports"], [c["name"] for c in server.call("list_collections")])
+            server.close()
+            page.get_by_label("All collections at MCP startup").check()
+            expect(config).to_contain_text("--all")
+            page.get_by_text("Remove", exact=True).click()
+            dialog = page.locator(".prompt-content")
+            dialog.locator("input").fill("wrong")
+            expect(dialog.get_by_role("button", name="Remove collection")).to_be_disabled()
+            self.confirm(page, "Remove collection", "Notes")
+            expect(page.locator(".picker summary")).to_contain_text("Reports")
+            expect(page.locator(".alert")).to_have_count(0)
+
+
+    def test_reconnect(self):
+        folder = self.cwd / "reference"
+        folder.mkdir()
+        for n in range(2):
+            (folder / f"{n}.txt").write_text("evergreen")
+        self.cli("collection", "create", "Library")
+        with self.serve():
+            page = self.open()
+            writes = []
+            page.on("request", lambda r: writes.append(r.method) if r.method == "POST" else None)
+            page.route("**/api/operations/*", lambda route: route.abort(), times=1)
+            page.get_by_text("Add folder", exact=True).click()
+            self.confirm(page, "Add folder", folder)
+            expect(page.locator(".alert")).to_contain_text("Server unavailable")
+            page.locator(".tab-row").get_by_text("Search").click()
+            expect(page.get_by_label("Operation status")).to_be_visible()
+            page.get_by_text("Reconnect").click()
+            expect(page.locator(".operation")).to_contain_text("2 added")
+            self.assertEqual(writes, ["POST"])
+            page.locator(".tab-row").get_by_text("Documents").click()
+            expect(page.locator(".record")).to_have_count(2)
+
+
 if __name__ == "__main__":
     unittest.main()

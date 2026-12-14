@@ -67,6 +67,93 @@ class Web(Cli):
         return json.loads(body) if body else None
 
 
+    def start(self, path, body=None, method="POST"):
+        headers, data = self.request("/api" + path, method, body, token=self.token, status=202)
+        result = json.loads(data)
+        self.assertEqual(headers["Location"], result["statusUrl"])
+        self.assertEqual(result["statusUrl"], "/api/operations/" + result["id"])
+        return result["statusUrl"][4:]
+
+    def write(self, path, body=None, method="POST", success=True):
+        url = self.start(path, body, method)
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            data = self.api(url)
+            if data["status"] != "running":
+                self.assertEqual(data["status"], "completed" if success else "failed", data)
+                self.assertGreaterEqual(data["elapsedMs"], 0)
+                return data
+            time.sleep(.03)
+        self.fail("Operation did not finish")
+
+    def denied(self, routes):
+        for method, path in routes:
+            for token in (None, "invalid"):
+                with self.subTest(method=method, route=path):
+                    self.api(path, method, b"{", token=token, status=401)
+            self.api(path, method, b"{", token=self.token, headers={"Origin": "https://example.net"}, status=403)
+
+
+class Writes(Web):
+    def test_management(self):
+        path = self.cwd / "note.txt"
+        path.write_text("old sparrow")
+        with self.serve():
+            self.api("/collections?token=" + self.token, "POST", {"name": "a"}, status=401)
+            self.assertFalse(self.data("collection", "list"))
+            c = "/collections/" + self.write("/collections", {"name": "a"})["collectionId"]
+            self.api("/collections", "POST", {"name": "a"}, self.token, status=400)
+            self.api(c + "/sources", "POST", {"path": "note.txt"}, self.token, status=400)
+            self.api(c + "/sources", "POST", {"path": str(path), "folder": True}, self.token, status=400)
+            result = self.write(c + "/sources", {"path": str(path)})
+            self.assertEqual(1, result["revision"])
+            self.assertEqual(1, result["changes"]["added"])
+            d = c + "/documents/" + result["documentId"]
+            before = self.api(c)
+            self.denied([("POST", "/collections"), ("DELETE", c), ("POST", c + "/reindex"),
+                         ("POST", c + "/sources"), ("POST", d + "/update"), ("DELETE", d)])
+            self.assertEqual(before, self.api(c))
+            self.assertEqual(1, self.write(d + "/update")["changes"]["unchanged"])
+            path.write_text("new sparrow")
+            self.assertEqual(2, self.write(d + "/update?revision=1")["revision"])
+            self.api(d + "?revision=1", "DELETE", token=self.token, status=409)
+            path.unlink()
+            self.assertEqual(1, self.write(d + "/update")["changes"]["failed"])
+            self.assertEqual("new sparrow", self.api(d)["content"])
+            self.write(c + "/reindex")
+            other = "/collections/" + self.write("/collections", {"name": "b"})["collectionId"]
+            self.api(other + d[len(c):], "DELETE", token=self.token, status=404)
+            self.api(other + d[len(c):] + "/update", "POST", token=self.token, status=404)
+            path.write_text("keep")
+            self.write(d, method="DELETE")
+        with self.serve():
+            self.assertEqual([], self.data("list", "a"))
+            self.assertEqual(0, self.api(c)["documents"])
+            self.write(c, method="DELETE")
+            self.api(c, status=404)
+            self.assertEqual("keep", path.read_text())
+
+    def test_writer_and_shutdown(self):
+        import fcntl
+        folder = self.cwd / "several"
+        folder.mkdir()
+        for i in range(170):
+            (folder / f"{i}.txt").write_text("A dozen starlings flew into the garden. " * 20)
+        with self.serve():
+            c = "/collections/" + self.write("/collections", {"name": "a"})["collectionId"]
+            with (self.home / "writer.lock").open("r+") as guard:
+                fcntl.flock(guard, fcntl.LOCK_EX)
+                self.api(c + "/reindex", "POST", token=self.token, status=409)
+            operation = self.start(c + "/sources", {"path": str(folder), "folder": True})
+            self.api(c + "/sources", "POST", {"path": str(folder)}, self.token, status=409)
+            self.assertEqual("running", self.api(operation)["status"])
+        with self.serve():
+            self.api(operation, status=404)
+            self.assertEqual(170, self.api(c)["documents"])
+            self.assertEqual("ready", self.api(c)["indexStatus"])
+            self.assertTrue(self.data("search", "a", "starlings")["results"])
+
+
 class Hosting(Web):
     def test_access(self):
         with self.serve():

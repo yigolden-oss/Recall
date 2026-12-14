@@ -1,0 +1,66 @@
+<FluentDialog Modal="true" TrapFocus="true" PreventScroll="true" Hidden="false" HiddenChanged="Hide" AriaLabelledby="prompt-title"
+              Class="prompt" Style="--dialog-width: min(470px, calc(100vw - 32px)); --dialog-height: auto;">
+    <div class="prompt-content" @onkeydown="Key">
+        <h2 id="prompt-title">@Command.Title</h2>
+        <p>@Command.Description</p>
+        @if (Command.Detail != null)
+        {
+            <div class="detail">@Command.Detail</div>
+        }
+        @if (Command.Field != null)
+        {
+            <div class="entry" @onkeydown="Enter">
+            <FluentTextField id="prompt-value" @bind-Value="value" Placeholder="@Command.Placeholder" Immediate="true"
+                             Label="@Command.Field" Disabled="@State.Submitting" Autofocus="@(!Command.Danger)" />
+            </div>
+        }
+        @if (error != null)
+        {
+            <div class="alert" role="alert">@error</div>
+        }
+        <div class="actions">
+            <button class="button" id="prompt-cancel" @onclick="State.Cancel" disabled="@State.Submitting">Cancel</button>
+            <button class="button @(Command.Danger ? "destructive" : "primary")" @onclick="Submit" disabled="@Disabled">
+                @(State.Submitting ? "Working…" : Command.Confirm)
+            </button>
+        </div>
+    </div>
+</FluentDialog>
+
+@code {
+    Prompt Command => State.Dialog!;
+    string? value, error;
+    bool Disabled => State.Busy || (Command.Field != null && string.IsNullOrWhiteSpace(value)) ||
+        (Command.Expected != null && Command.Expected != value);
+    async Task Submit()
+    {
+        if (Disabled) return;
+        try
+        {
+            error = null;
+            await State.Submit(value ?? "");
+        }
+        catch (RequestFailed ex)
+        {
+            error = ex.Message;
+        }
+    }
+    Task Hide(bool hidden) => hidden ? State.Cancel() : Task.CompletedTask;
+
+    async Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await State.Cancel();
+    }
+    async Task Enter(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && Command.Field != null && !Command.Danger && !e.Repeat) await Submit();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (first)
+        {
+            await JS.InvokeVoidAsync("recall.focus", Command.Danger || Command.Field == null ? "#prompt-cancel" : "#prompt-value");
+        }
+    }
+}

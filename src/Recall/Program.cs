@@ -20,8 +20,14 @@ internal static partial class Program
         AddSearch(root);
         root.Add(ModelCommands());
         root.Add(Mcp.Command());
-        root.Add(Web.Serve.Command());
-        return await root.Parse(args).InvokeAsync();
+        Command serve = Web.Serve.Command();
+        root.Add(serve);
+        ParseResult parsed = root.Parse(args);
+        // Let the web host handle signals and wait for accepted writes. The
+        // default CLI termination timeout would truncate a long import.
+        return parsed.CommandResult.Command == serve
+            ? await parsed.InvokeAsync(new InvocationConfiguration { ProcessTerminationTimeout = null })
+            : await parsed.InvokeAsync();
     }
 
     private static Command CollectionCommands()

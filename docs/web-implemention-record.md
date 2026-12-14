@@ -1,6 +1,6 @@
 # Recall Web UI implementation plan and record
 
-**Next step** — Add write coordination and operation tracking in 07. Extend the credential matrix as writes land.
+**Next step** — Implement reviewable folder synchronization in 10, then finish model management and distribution.
 
 The [web design](web-design.md) extends the [requirements](requirements.md) beyond the initial CLI release. Keep the [CLI](../README.md), stdio MCP server and browser on the same local workspace. The first usable milestone lets a visitor inspect and search stored revisions with the source folder offline. Management follows once access controls and write coordination are tested.
 
@@ -19,9 +19,9 @@ The [web design](web-design.md) extends the [requirements](requirements.md) beyo
 | 04 | Workspace navigation and collection reads | 03 | Done |
 | 05 | Stored document browser | 04 | Done |
 | 06 | Offline search and citations | 05 | Done |
-| 07 | Write coordination and operation tracking | 03 | Planned |
-| 08 | Collection management and MCP configuration | 04, 07 | Planned |
-| 09 | Document and folder management | 05, 08 | Planned |
+| 07 | Write coordination and operation tracking | 03 | Done |
+| 08 | Collection management and MCP configuration | 04, 07 | Done |
+| 09 | Document and folder management | 05, 08 | Done |
 | 10 | Sync preview and confirmed application | 09 | Planned |
 | 11 | Models and search availability | 06, 08 | Planned |
 | 12 | Distribution and acceptance evidence | 10, 11 | Planned |
@@ -165,3 +165,11 @@ Connected the responsive workspace to live collection and stored-range APIs. Rea
 ### 2026-12-14 — Step 06 — Done
 
 Search passes the stored UTF-16 range through to the reader. With the file deleted, Reads.test_knowledge compared the entire API search response with CLI JSON and a live stdio MCP session. Cross-collection documents and chunks returned 404. Browser.test_search verified neighbors, JSON, exact highlight, Back, no matches, explicit semantic failure and a stale passage. Exercise actual models and index recovery again in 11 and 12.
+
+### 2026-12-14 — Step 07 — Done
+
+The operation coordinator takes the workspace writer lease before validation and retains it through indexing. It reports status by opaque ID for up to 30 minutes and keeps at most 64 records. Kestrel handles shutdown signals so the default CLI timeout does not cut off writes. Writes.test_writer_and_shutdown passed with a 170-file import, competing lock, conflicting write, SIGINT, restart, expired ID and successful query. Browser.test_reconnect dropped a status request, navigated across pages, reconnected and counted exactly one POST.
+
+### 2026-12-14 — Steps 08 and 09 — Done
+
+Writes.test_management and Browser.test_writes passed with the Release host and trimmed browser. Created two collections, imported and updated text, checked unchanged and failed reads, verified revision conflicts and checked removal against the original file. The browser confirmed Cancel focus, Escape restoration and exact-name confirmation. Parsed the generated MCP configuration, launched its executable and arguments over stdio, checked both collection names and selected all-at-startup mode. Removed a false stale-collection warning after deliberate deletion. The reconnect test also verified a two-file folder import.
