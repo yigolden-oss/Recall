@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 02. Implement SQLite schema and collection management.
+**Next step** — 03. Implement and test extraction and chunking.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -13,7 +13,7 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | Step | Deliverable | Depends on | Status |
 | --- | --- | --- | --- |
 | 01 | NativeAOT build and compatibility tests | — | Done |
-| 02 | Shared storage and collections | 01 | In progress |
+| 02 | Shared storage and collections | 01 | Done |
 | 03 | Extraction and chunking | 01 | In progress |
 | 04 | Document commands and durable changes | 02, 03 | Planned |
 | 05 | Keyword search and index recovery | 04 | Planned |
@@ -148,3 +148,7 @@ Remaining issues and next action
 ### 2026-12-14 — Step 01 — Done
 
 Created the net11.0 solution, isolated MSTest project and scripts/publish.sh. SDK 11.0.100, Ubuntu 26.04 linux-x64 (the available release target), clang. Direct versions are pinned in the project files. dotnet test passed (1). The temporary integration probe published without trim or AOT warnings. Two standard-user runs from /tmp/recall-ref against a chmod a-w copy loaded e_sqlite3 (3.53.4), ONNX Runtime, its shared provider library and tokenizers_proto. Reopening LeanCorpus yielded 101 keyword records and one vector hit filtered to the sole eligible record. PdfPig via DocumentExtractionClient returned “Test PDF”. E5 INT8 returned 7 × 384 floats for “query: hello”, with IDs matching Python tokenizers. Official MCP SDK replied to initialize over stdio. Continue checking long-lived cross-process refresh and JSON serialization with the production commands in 05–07. No other RID tested.
+
+### 2026-12-14 — Step 02 — Done
+
+Added the WAL schema, version guard, per-home writer lock and collection commands including --yes and --json. Removal queues deletions in the same transaction as cascading stored data. dotnet build --no-restore was clean. python3 tests/integration/cli.py passed against separate Debug processes, including duplicate and relative path rejection, home isolation, cancellation, persistence and ID replacement. Source survival with actual content is covered next in 04.

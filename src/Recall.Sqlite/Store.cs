@@ -1,0 +1,154 @@
+using Microsoft.Data.Sqlite;
+using Recall.Core;
+
+namespace Recall.Sqlite;
+
+public sealed partial class Store : IStore, IDisposable
+{
+    private readonly SqliteConnection db;
+
+    public Store(Workspace home, bool writable, Func<(Profile? Profile, string? Warning)>? initial = null)
+    {
+        var empty = !writable && !File.Exists(home.Database);
+        db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = empty ? ":memory:" : home.Database,
+            Mode = empty ? SqliteOpenMode.Memory : writable ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadOnly,
+            Pooling = false,
+            ForeignKeys = true
+        }.ToString());
+        try
+        {
+            db.Open();
+            var version = One("PRAGMA user_version", r => r.GetInt32(0));
+            if (version == 0 && (writable || empty))
+            {
+                if (writable)
+                    Execute("PRAGMA journal_mode=WAL");
+                var (profile, warning) = initial?.Invoke() ?? default;
+                Transaction(() =>
+                {
+                    Execute(Schema);
+                    Execute("INSERT INTO state VALUES(1,$gen,0,$key,$fingerprint,$warning)",
+                        ("$gen", Id.New("generation")), ("$key", profile?.Key), ("$fingerprint", profile?.Fingerprint), ("$warning", warning));
+                });
+            }
+            else if (version != 1)
+                throw new InvalidOperationException($"Unsupported Recall database version {version}.");
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    public void Dispose() => db.Dispose();
+
+    private SqliteCommand Command(string sql, params (string, object?)[] parameters)
+    {
+        var command = db.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command;
+    }
+
+    private void Execute(string sql, params (string, object?)[] parameters)
+    {
+        using var command = Command(sql, parameters);
+        command.ExecuteNonQuery();
+    }
+
+    private List<T> Query<T>(string sql, Func<SqliteDataReader, T> read, params (string, object?)[] parameters)
+    {
+        using var command = Command(sql, parameters);
+        using var reader = command.ExecuteReader();
+        var rows = new List<T>();
+        while (reader.Read())
+            rows.Add(read(reader));
+        return rows;
+    }
+
+    private T One<T>(string sql, Func<SqliteDataReader, T> read, params (string, object?)[] parameters) =>
+        Query(sql, read, parameters).Single();
+
+    private void Transaction(Action action)
+    {
+        // Keep SQLite transactions confined to the actual write, outside extraction and inference.
+        Execute("BEGIN IMMEDIATE");
+        try
+        {
+            action();
+            Execute("COMMIT");
+        }
+        catch
+        {
+            if (db.Handle is { } handle && SQLitePCL.raw.sqlite3_get_autocommit(handle) == 0)
+                Execute("ROLLBACK");
+            throw;
+        }
+    }
+
+    private static string? Optional(SqliteDataReader row, int i) => row.IsDBNull(i) ? null : row.GetString(i);
+
+    public IndexState State() => One("""
+        SELECT generation,sequence,model,fingerprint,(SELECT count(*) FROM pending),warning FROM state
+        """, r => new IndexState(r.GetString(0), r.GetInt64(1),
+            r.IsDBNull(2) ? null : new Profile(r.GetString(2), r.GetString(3)), r.GetInt32(4), Optional(r, 5)));
+
+    public Collection[] Collections()
+    {
+        var rows = Query("""
+            SELECT c.id,c.name,(SELECT count(*) FROM documents WHERE collection=c.id),
+                (SELECT count(*) FROM pending WHERE collection=c.id),s.id,s.root,s.folder,s.status
+            FROM collections c LEFT JOIN sources s ON s.collection=c.id
+            ORDER BY c.name,s.root
+            """, r => (Id: r.GetString(0), Name: r.GetString(1), Count: r.GetInt32(2), Pending: r.GetInt32(3),
+            Source: r.IsDBNull(4) ? null : new Source(r.GetString(4), r.GetString(5), r.GetBoolean(6), Optional(r, 7))));
+        return rows.GroupBy(x => (x.Id, x.Name, x.Count, x.Pending))
+            .Select(g => new Collection(g.Key.Id, g.Key.Name, g.Key.Count, g.Key.Pending, g.Select(x => x.Source).OfType<Source>().ToArray()))
+            .ToArray();
+    }
+
+    public void Create(string name) => Execute("INSERT INTO collections VALUES($id,$name)", ("$id", Id.New("col")), ("$name", name));
+
+    public void Remove(Collection collection) => Transaction(() =>
+    {
+        Execute("""
+            INSERT INTO pending(collection,document,revision,deleted)
+            SELECT collection,id,revision,1 FROM documents WHERE collection=$id
+            """, ("$id", collection.Id));
+        Execute("DELETE FROM collections WHERE id=$id", ("$id", collection.Id));
+    });
+
+    private const string Schema = """
+        CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL) STRICT;
+        CREATE TABLE sources(
+          id TEXT PRIMARY KEY, collection TEXT NOT NULL REFERENCES collections ON DELETE CASCADE,
+          root TEXT NOT NULL, folder INTEGER NOT NULL, status TEXT, UNIQUE(collection,root), UNIQUE(collection,id)
+        ) STRICT;
+        CREATE TABLE documents(
+          id TEXT PRIMARY KEY, collection TEXT NOT NULL, source TEXT NOT NULL, path TEXT NOT NULL,
+          title TEXT NOT NULL, hash TEXT NOT NULL, processing TEXT NOT NULL, revision INTEGER NOT NULL,
+          text TEXT NOT NULL, locations TEXT NOT NULL,
+          FOREIGN KEY(collection,source) REFERENCES sources(collection,id) ON DELETE CASCADE,
+          UNIQUE(collection,source,path)
+        ) STRICT;
+        CREATE TABLE chunks(
+          id TEXT PRIMARY KEY, document TEXT NOT NULL REFERENCES documents ON DELETE CASCADE, revision INTEGER NOT NULL,
+          ordinal INTEGER NOT NULL, heading TEXT, start INTEGER NOT NULL, end INTEGER NOT NULL,
+          page INTEGER, first_line INTEGER, last_line INTEGER, text TEXT NOT NULL, UNIQUE(document,ordinal)
+        ) STRICT;
+        CREATE TABLE state(
+          id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, sequence INTEGER NOT NULL,
+          model TEXT, fingerprint TEXT, warning TEXT
+        ) STRICT;
+        CREATE TABLE pending(
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT, collection TEXT NOT NULL,
+          document TEXT NOT NULL, revision INTEGER NOT NULL, deleted INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX pending_collection ON pending(collection);
+        PRAGMA user_version=1;
+        """;
+}

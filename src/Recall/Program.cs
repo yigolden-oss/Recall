@@ -1,4 +1,107 @@
 using System.CommandLine;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Recall.Core;
+using Recall.Sqlite;
 
-var root = new RootCommand("Recall — local document search and MCP server");
-return await root.Parse(args).InvokeAsync();
+namespace Recall;
+
+internal static partial class Program
+{
+    private static readonly Option<bool> Json = new("--json") { Description = "Print machine-readable JSON", Recursive = true };
+
+    public static async Task<int> Main(string[] args)
+    {
+        var root = new RootCommand("Recall — local document search and MCP server") { Json, CollectionCommands() };
+        return await root.Parse(args).InvokeAsync();
+    }
+
+    private static Command CollectionCommands()
+    {
+        var group = new Command("collection", "Manage collections");
+        var name = new Argument<string>("name");
+        var create = new Command("create", "Create a collection") { name };
+        create.SetAction(p => Run(true, store =>
+        {
+            Print(p, store.CreateCollection(p.GetRequiredValue(name)));
+            return 0;
+        }));
+        var list = new Command("list", "List collections and indexing status");
+        list.SetAction(p => Run(false, store =>
+        {
+            var items = store.Collections();
+            if (p.GetValue(Json))
+                WriteJson(items);
+            else
+                foreach (var item in items)
+                    Print(p, item);
+            return 0;
+        }));
+        var info = new Command("info", "Show collection and sources") { name };
+        info.SetAction(p => Run(false, store =>
+        {
+            Print(p, store.Require(p.GetRequiredValue(name)));
+            return 0;
+        }));
+        var yes = new Option<bool>("--yes", "-y") { Description = "Confirm removal without prompting" };
+        var remove = new Command("remove", "Delete stored documents and their collection, leaving sources intact") { name, yes };
+        remove.SetAction(p => Run(true, store =>
+        {
+            var collection = store.Require(p.GetRequiredValue(name));
+            if (!p.GetValue(yes))
+            {
+                Console.Error.Write($"Remove '{collection.Name}' and {collection.Documents} stored documents? [y/N] ");
+                if (Console.ReadLine()?.Trim().ToLowerInvariant() is not ("y" or "yes"))
+                    throw new OperationCanceledException("Removal cancelled.");
+            }
+            store.Remove(collection);
+            return 0;
+        }));
+        group.Add(create);
+        group.Add(list);
+        group.Add(info);
+        group.Add(remove);
+        return group;
+    }
+
+    private static int Run(bool write, Func<Store, int> action)
+    {
+        try
+        {
+            var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
+            using var writer = write ? home.LockWriter() : null;
+            using var store = new Store(home, write);
+            var status = action(store);
+            if (write && store.State().Pending != 0)
+            {
+                Console.Error.WriteLine("Indexing incomplete.");
+                return 1;
+            }
+            return status;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"recall: {e.Message}");
+            return 1;
+        }
+    }
+
+    private static void Print(ParseResult p, Collection item)
+    {
+        if (p.GetValue(Json))
+            WriteJson(item);
+        else
+        {
+            Console.WriteLine($"{item.Name}\t{item.Id}\t{item.Documents} documents\t{(item.Pending == 0 ? "indexed" : $"{item.Pending} pending")}");
+            foreach (var source in item.Sources)
+                Console.WriteLine($"  {source.Id}\t{source.Root}\t{source.ScanStatus}");
+        }
+    }
+
+    private static void WriteJson<T>(T value) => Console.WriteLine(JsonSerializer.Serialize(value, typeof(T), Output.Default));
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(Collection))]
+[JsonSerializable(typeof(Collection[]))]
+internal partial class Output : JsonSerializerContext;
