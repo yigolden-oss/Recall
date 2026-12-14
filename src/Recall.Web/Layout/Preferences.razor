@@ -25,8 +25,15 @@
         @if (Api.CanManage)
         {
             <div class="pop-title">Management access</div>
-            <label class="check"><input type="checkbox" checked="@Api.Remembered" @onchange="ToggleRemember" /> Remember on this browser</label>
-            <p class="muted">Only save access on a trusted device. Other apps using this local port could read a saved token.</p>
+            <label class="check"><input type="checkbox" @bind:get="Api.Remembered" @bind:set="ToggleRemember" /> Remember on this browser</label>
+            @if (storageWarning != null)
+            {
+                <p role="alert" class="alert">@storageWarning</p>
+            }
+            else
+            {
+                <p class="muted">Only save access on a trusted device. Other apps using this local port could read a saved token.</p>
+            }
             <button class="choice" data-dismiss @onclick="Api.SignOutAsync"><Glyph Value="@(new I.SignOut())" Size="18px" />Forget token</button>
         }
         else
@@ -45,11 +52,16 @@
         _ => new I.Desktop()
     };
 
-    async Task ToggleRemember(ChangeEventArgs args)
+    string? storageWarning;
+
+    async Task ToggleRemember(bool enabled)
     {
-        if (!await Api.RememberAsync(args.Value is true))
+        storageWarning = null;
+        if (!await Api.RememberAsync(enabled))
         {
-            State.Report("Browser storage is unavailable. Access will last for this tab only.");
+            storageWarning = enabled
+                ? "Browser storage is unavailable. Access will last for this tab only."
+                : "Browser storage is unavailable. Clear site data for this address to remove saved access.";
         }
     }
 }

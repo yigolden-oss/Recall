@@ -69,7 +69,18 @@ internal sealed partial class LibraryApi
         {
             throw new ArgumentException("Choose a known catalog revision.");
         }
-        return _writes.Start(response, _ => new(key, "Downloading and validating package", work => Download.Install(work.Models, key)));
+        return _writes.Start(response, _ => new(key, "Downloading and validating package", work =>
+        {
+            try
+            {
+                Download.Install(work.Models, key);
+            }
+            catch (Exception e) when (e is HttpRequestException or HttpIOException or TaskCanceledException)
+            {
+                throw new ApiFailure(502, "download_failed",
+                    "Model download failed. Check your connection or use Install from folder with a local package.");
+            }
+        }));
     }
 
     private IResult Activate(HttpResponse response, string key)

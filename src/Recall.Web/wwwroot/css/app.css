@@ -315,12 +315,12 @@ dd { overflow-wrap: anywhere; }
 .formatted h2 { font-weight: 670; font-size: 1.55em; letter-spacing: -.025em; margin-bottom: .72em; }
 .formatted h3 { font-size: 1.18em; letter-spacing: -.015em; margin-bottom: .55em; }
 .formatted :is(h2,h3):not(:first-child) { margin-top: 1.45em; }
-.formatted p + p, .formatted .bullet + p { margin-top: 1em; }
+.formatted p + p, .formatted ul + p { margin-top: 1em; }
 .formatted pre { padding: 16px; background: var(--wash); border-radius: 8px; border: 1px solid var(--soft); }
-.bullet { position: relative; padding-left: 22px; }
-.bullet::before { content: ""; position: absolute; left: 4px; top: .72em; width: 5px; height: 5px; background: var(--line); border-radius: 50%; }
-p + .bullet { margin-top: .6em; }
-.bullet + .bullet { margin-top: .25em; }
+.formatted ul { padding-inline-start: 22px; margin: 0; list-style: disc; }
+.formatted li::marker { color: var(--line); }
+.formatted p + ul { margin-top: .6em; }
+.formatted li + li { margin-top: .25em; }
 
 /* Search */
 .search-form { display: grid; grid-template-columns: minmax(160px, 1fr) 168px 100px auto; align-items: end; gap: 16px; padding: 20px 24px; }

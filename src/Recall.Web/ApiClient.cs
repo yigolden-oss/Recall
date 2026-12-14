@@ -47,7 +47,10 @@ internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
     public async Task<bool> RememberAsync(bool enabled)
     {
         bool success = await js.InvokeAsync<bool>("recall.save", "token", enabled ? _token : null);
-        Remembered = success && enabled;
+        if (success)
+        {
+            Remembered = enabled;
+        }
         Changed?.Invoke();
         return success;
     }

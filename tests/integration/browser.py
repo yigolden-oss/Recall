@@ -80,7 +80,13 @@ class Browser(Web):
             self.assertNotIn(self.token, page.evaluate("JSON.stringify(localStorage)"))
             self.open(False).close()
             self.context.add_init_script("Object.defineProperty(window, 'localStorage', {get(){throw Error('unavailable')}})")
-            self.open()
+            temporary = self.open()
+            temporary.locator(".access summary").click()
+            remember = temporary.get_by_label("Remember on this browser")
+            remember.click()
+            expect(temporary.locator(".access [role=alert]")).to_contain_text("Browser storage is unavailable")
+            expect(remember).not_to_be_checked()
+            expect(temporary.locator(".access summary")).to_contain_text("Manage")
 
     def test_documents(self):
         self.cli("collection", "create", "A")
@@ -90,7 +96,9 @@ class Browser(Web):
         for i in range(52):
             (folder / f"{i:02}.md").write_text(f"# Note {i}\n\nA small note")
         note = folder / "last.md"
-        note.write_text('# Last\n\n<img src="https://example.net/test" />\n\n' + "a" * 35000)
+        example = "```sh\n# literal\n```\n~~~"
+        note.write_text('# Last\n\n<img src="https://example.net/test" />\n\n'
+                        f"````markdown\n{example}\n````\n\n- First note\n- Last note\n\n" + "a" * 35000)
         self.cli("add", "A", folder)
         with self.serve():
             page = self.open()
@@ -104,6 +112,8 @@ class Browser(Web):
             page.keyboard.press("Enter")
             expect(page.locator(".prose")).to_contain_text("<img")
             expect(page.locator(".prose img")).to_have_count(0)
+            expect(page.locator(".prose pre")).to_have_text(example)
+            expect(page.locator(".prose li")).to_have_text(["First note", "Last note"])
             self.assertNotIn("last", page.url)
             page.get_by_label("Plain text").click()
             expect(page.locator(".prose")).to_contain_text("# Last")

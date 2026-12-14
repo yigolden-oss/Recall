@@ -158,7 +158,8 @@ class WebOffline(Web):
                 with self.serve(prefix=trace):
                     other = MODEL + "@fp32-v1"
                     report = self.write("/models/download", {"key": other}, success=False)
-                    self.assertTrue(report["error"])
+                    self.assertEqual("download_failed", report["error"]["code"])
+                    self.assertIn("Install from folder", report["error"]["message"])
                     self.assertEqual([INT8], [m["key"] for m in self.api("/models")["packages"]])
                     self.assertTrue(targets)
                     for target, headers in targets:

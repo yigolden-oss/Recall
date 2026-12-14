@@ -1,44 +1,70 @@
 @* Only recognize text boundaries. Never feed stored markup to the browser. *@
 <div class="formatted">
-    @foreach (var (tag, text) in blocks)
+    @foreach (var (kind, lines) in blocks)
     {
-        @switch (tag)
+        @switch (kind)
         {
-            case "title": <h2>@text</h2> break;
-            case "section": <h3>@text</h3> break;
-            case "code": <pre>@text</pre> break;
-            case "item": <div class="bullet">@text</div> break;
-            default: <p>@text</p> break;
+            case Kind.Title: <h2>@lines[0]</h2> break;
+            case Kind.Section: <h3>@lines[0]</h3> break;
+            case Kind.Code: <pre><code>@string.Join('\n', lines)</code></pre> break;
+            case Kind.List:
+                <ul>
+                    @foreach (string item in lines)
+                    {
+                        <li>@item</li>
+                    }
+                </ul>
+                break;
+            default: <p>@string.Join('\n', lines)</p> break;
         }
     }
 </div>
 
 @code {
     [Parameter, EditorRequired] public string Content { get; set; } = "";
-    readonly List<(string Tag, string Text)> blocks = [];
+    enum Kind { Text, Title, Section, Code, List }
+    readonly List<(Kind Kind, string[] Lines)> blocks = [];
 
     protected override void OnParametersSet()
     {
         blocks.Clear();
+        Kind kind = Kind.Text;
         string? fence = null;
-        var body = new System.Text.StringBuilder();
+        var body = new List<string>();
         void Flush()
         {
-            if (body.Length == 0) return;
-            blocks.Add((fence == null ? "text" : "code", body.ToString().TrimEnd('\n', '\r')));
-            body.Clear();
+            if (body.Count > 0)
+            {
+                blocks.Add((kind, [.. body]));
+                body.Clear();
+            }
+            kind = Kind.Text;
         }
 
-        foreach (string line in Content.Split('\n'))
+        foreach (string raw in Content.Split('\n'))
         {
-            if (line.StartsWith("```") || line.StartsWith("~~~"))
+            string line = raw.TrimEnd('\r');
+            if (fence != null)
+            {
+                // A longer fence lets an example include shorter or different markers.
+                if (line.StartsWith(fence, StringComparison.Ordinal) &&
+                    line.AsSpan(fence.Length).TrimStart(fence[0]).IsWhiteSpace())
+                {
+                    Flush();
+                    fence = null;
+                }
+                else
+                {
+                    body.Add(line);
+                }
+            }
+            else if (line.StartsWith("```") || line.StartsWith("~~~"))
             {
                 Flush();
-                fence = fence == null ? line[..3] : null;
-            }
-            else if (fence != null)
-            {
-                body.AppendLine(line);
+                kind = Kind.Code;
+                int length = 3;
+                while (length < line.Length && line[length] == line[0]) length++;
+                fence = line[..length];
             }
             else if (string.IsNullOrWhiteSpace(line))
             {
@@ -47,16 +73,18 @@
             else if (line.StartsWith("# ") || line.StartsWith("## ") || line.StartsWith("### "))
             {
                 Flush();
-                blocks.Add((line.StartsWith("# ") ? "title" : "section", line[(line.IndexOf(' ') + 1)..]));
+                blocks.Add((line.StartsWith("# ") ? Kind.Title : Kind.Section, [line[(line.IndexOf(' ') + 1)..]]));
             }
             else if (line.StartsWith("- ") || line.StartsWith("* "))
             {
-                Flush();
-                blocks.Add(("item", line[2..]));
+                if (kind != Kind.List) Flush();
+                kind = Kind.List;
+                body.Add(line[2..]);
             }
             else
             {
-                body.AppendLine(line);
+                if (kind == Kind.List) Flush();
+                body.Add(line);
             }
         }
         Flush();
