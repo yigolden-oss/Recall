@@ -1,5 +1,5 @@
 <details class="popup access">
-    <summary aria-label="Access and appearance" title="Access and appearance">
+    <summary title="Access and appearance">
         @if (Api.CanManage)
         {
             <Glyph Value="@(new I.ShieldCheckmark())" /> <span>Manage</span>
@@ -8,6 +8,7 @@
         {
             <Glyph Value="@(new I.Eye())" /> <span>Read only</span>
         }
+        <span class="sr-only"> · Access and appearance</span>
         <Glyph Value="@(new I.ChevronDown())" Size="16px" />
     </summary>
     <section class="popover right">

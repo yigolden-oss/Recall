@@ -3,17 +3,29 @@
 <div class="page-head @(DocumentId == null ? "" : "mobile-hide")">
     <h1 tabindex="-1">Documents <span class="count">@State.Current!.Documents</span></h1>
     <div class="actions doc-actions">
-        <FluentButton Appearance="Appearance.Stealth" Title="Refresh from storage" aria-label="Refresh from storage" OnClick="Refresh">
-            <Glyph Value="@(new I.ArrowClockwise())" />
-        </FluentButton>
-        @if (State.Current.Sources.Any(s => s.Folder))
-        {
-            <a class="button secondary" href="@State.Link("sync")"><Glyph Value="@(new I.ArrowSync())" Size="18px" />Preview sync</a>
-        }
+        <div class="actions wide-actions">
+            <FluentButton Appearance="Appearance.Stealth" Title="Refresh from storage" aria-label="Refresh from storage" OnClick="Refresh">
+                <Glyph Value="@(new I.ArrowClockwise())" />
+            </FluentButton>
+            @if (HasFolders)
+            {
+                <a class="button secondary" href="@State.Link("sync")"><Glyph Value="@(new I.ArrowSync())" Size="18px" />Preview sync</a>
+            }
+        </div>
         @if (Api.CanManage && State.Current.Documents > 0)
         {
             <AddMenu />
         }
+        <details class="popup more-menu">
+            <summary class="icon" aria-label="More document actions"><Glyph Value="@(new I.MoreHorizontal())" /></summary>
+            <div class="popover right">
+                <button class="choice" data-dismiss @onclick="Refresh"><Glyph Value="@(new I.ArrowClockwise())" />Refresh from storage</button>
+                @if (HasFolders)
+                {
+                    <a class="choice" href="@State.Link("sync")"><Glyph Value="@(new I.ArrowSync())" />Preview sync</a>
+                }
+            </div>
+        </details>
     </div>
 </div>
 @if (State.Current.Documents == 0 && DocumentId == null)
@@ -82,7 +94,7 @@ else
         </aside>
         @if (Selected is { } id)
         {
-            <Reader @key="(id, Anchor, refresh)" Id="@id" Anchor="@Anchor" />
+            <Reader @key="(id, Anchor, refresh)" Id="@id" Anchor="@Anchor" OnMissing="ResetSelection" />
         }
         else
         {
@@ -100,6 +112,7 @@ else
     bool loading, restore;
     int request, refresh;
     string? Selected => DocumentId ?? Memory.Selected;
+    bool HasFolders => State.Current!.Sources.Any(s => s.Folder);
 
     protected override async Task OnInitializedAsync()
     {
@@ -125,15 +138,22 @@ else
     async Task Refresh()
     {
         await State.Refresh();
-        await Load();
+        if (!disposed) await Load();
         refresh++;
+    }
+
+    async Task ResetSelection()
+    {
+        Memory.Selected = null;
+        State.Navigate(State.Link("documents"), true);
+        await Refresh();
     }
 
     async Task Filter()
     {
         int current = ++request;
         await Task.Delay(160);
-        if (current == request)
+        if (!disposed && current == request)
         {
             await Move(0);
         }
@@ -188,5 +208,10 @@ else
         }
     }
 
-    public void Dispose() => request++;
+    bool disposed;
+    public void Dispose()
+    {
+        disposed = true;
+        request++;
+    }
 }

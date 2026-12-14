@@ -67,8 +67,9 @@
 
     void LocationChanged(object? sender, LocationChangedEventArgs args) => _ = InvokeAsync(async () =>
     {
+        bool leavingDocument = State.DocumentId != null;
         await State.RouteAsync();
-        await JS.InvokeVoidAsync("recall.focus", ".back-link, h1");
+        await JS.InvokeVoidAsync("recall.focusPage", leavingDocument);
     });
 
     public void Dispose()

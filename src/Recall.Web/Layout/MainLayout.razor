@@ -1,5 +1,5 @@
 <FluentLayout Class="shell">
-    <a href="#main" class="skip">Skip to workspace</a>
+    <a href="#main" class="skip" @onclick="Skip" @onclick:preventDefault>Skip to workspace</a>
     <header class="mast">
         <div class="wrap mast-row">
             <a class="brand" href="/" aria-label="Recall home"><img alt="" width="36" height="36" src="/recall.svg" />Recall</a>
@@ -43,6 +43,10 @@
         }
         <OperationPanel />
         @ChildContent
+        @if (State.Dialog != null)
+        {
+            <ActionDialog @key="State.Dialog" />
+        }
     </main>
     <footer class="statusbar">
         <div class="wrap status-row">
@@ -63,10 +67,6 @@
         }
     </div>
 </FluentLayout>
-@if (State.Dialog != null)
-{
-    <ActionDialog @key="State.Dialog" />
-}
 <FluentToastProvider />
 <FluentDialogProvider />
 <FluentTooltipProvider />
@@ -74,6 +74,8 @@
 
 @code {
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    async Task Skip() => await JS.InvokeVoidAsync("recall.focus", "#main");
 
     static readonly (string Path, string Title, Icon Icon)[] Tabs =
     [

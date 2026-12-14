@@ -4,7 +4,7 @@
         <span class="rank" aria-label="Rank @Rank">@Rank</span>
         <FileIcon Name="@Item.Path" />
         <div class="row-text">
-            <h3><a href="@Link">@Item.Path</a></h3>
+            <h2><a href="@Link">@Item.Path</a></h2>
             <p class="muted">Rev @Item.Revision · @Reference(Item) @if (Item.Heading != null) { <span>· @Item.Heading</span> }</p>
         </div>
         <a class="inline-link" href="@Link">Open document <Glyph Value="@(new I.ArrowRight())" Size="16px" /></a>

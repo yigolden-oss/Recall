@@ -70,7 +70,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
             string? stored = await js.InvokeAsync<string?>("recall.read", "theme");
             Theme = stored switch { "Dark" => DesignThemeModes.Dark, "Light" => DesignThemeModes.Light, _ => DesignThemeModes.System };
             await js.InvokeVoidAsync("recall.theme", Theme.ToString());
-            await Refresh();
+            await RefreshWorkspace();
             if (Operation?.Status == "running")
             {
                 _ = PollAsync();
@@ -91,6 +91,12 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
     }
 
     public Task Refresh() => ReloadAsync(null);
+
+    public Task RefreshWorkspace()
+    {
+        DataVersion++;
+        return Refresh();
+    }
 
     private async Task ReloadAsync(OperationView? finished)
     {

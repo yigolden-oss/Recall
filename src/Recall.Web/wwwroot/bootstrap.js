@@ -35,7 +35,8 @@
     document.addEventListener("click", event => {
         const target = event.target;
         if (target instanceof Element) {
-            closeMenus(target.closest("a, [data-dismiss]") ? null : target.closest("details.popup"), false);
+            const dismiss = target.closest("[data-dismiss]");
+            closeMenus(target.closest("a") || dismiss ? null : target.closest("details.popup"), !!dismiss);
         }
     }, true);
     document.addEventListener("keydown", event => {
@@ -83,6 +84,17 @@
             requestAnimationFrame(() => {
                 const el = selector ? document.querySelector(selector) : trigger;
                 (el?.isConnected ? el : document.querySelector("h1"))?.focus({ preventScroll: true });
+            });
+        },
+        focusPage(leavingDocument) {
+            requestAnimationFrame(() => {
+                const back = document.querySelector(".reader-open .back-link");
+                if (back?.getClientRects().length) return back.focus({ preventScroll: true });
+                const selection = document.querySelector(".record[aria-current]");
+                if (selection && (leavingDocument || document.activeElement === selection)) {
+                    return selection.focus({ preventScroll: true });
+                }
+                document.querySelector("main h1")?.focus({ preventScroll: true });
             });
         },
         resetScroll: () => positions.clear(),

@@ -10,6 +10,10 @@
             {
                 <a href="@State.Link("search")">Rerun search</a>
             }
+            else if (missing)
+            {
+                <button class="inline-link" @onclick="OnMissing">Refresh documents</button>
+            }
             else
             {
                 <button class="inline-link" @onclick="Reload">Reload</button>
@@ -22,10 +26,10 @@
             <div class="row">
                 <FileIcon Name="@doc.Path" />
                 <div class="row-text">
-                    <h2>@FileName(doc.Path)</h2>
+                    <h2 title="@FileName(doc.Path)">@FileName(doc.Path)</h2>
                     <span class="path truncate" title="@doc.FullPath" dir="rtl"><bdi>@doc.FullPath</bdi></span>
                 </div>
-                <span class="badge"><i class="dot"></i>Stored · rev @doc.Revision</span>
+                <span class="badge"><i class="dot"></i><span><span class="stored-label">Stored · </span>rev @doc.Revision</span></span>
                 @if (hit == null && Markdown)
                 {
                     <button class="icon" title="@(plain ? "Reading view" : "Plain text")" aria-label="@(plain ? "Reading view" : "Plain text")" @onclick="@(() => plain = !plain)">
@@ -63,10 +67,10 @@
         </div>
         <div class="reader-tools">
             <details class="metadata">
-                <summary><Glyph Value="@(new I.Info())" Size="18px" />Document details <Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
+                <summary><Glyph Value="@(new I.Info())" Size="18px" /><span class="full-label">Document details</span><span class="short-label">Details</span><Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
                 <dl>
                     <dt>Title</dt><dd>@doc.Title</dd>
-                    <dt>Path</dt><dd>@doc.FullPath</dd>
+                    <dt>Path</dt><dd>@doc.FullPath <button class="inline-link compact-copy" @onclick="@(() => State.CopyAsync(doc.FullPath, "Path"))">Copy path</button></dd>
                     <dt>Document ID</dt><dd>@doc.DocumentId</dd>
                     <dt>Source ID</dt><dd>@doc.SourceId</dd>
                     <dt>SHA-256</dt><dd>@doc.Hash</dd>
@@ -91,12 +95,13 @@
 @code {
     [Parameter, EditorRequired] public string Id { get; set; } = "";
     [Parameter] public string? Anchor { get; set; }
+    [Parameter] public EventCallback OnMissing { get; set; }
     DocumentSlice? slice;
     string content = "";
     string? error;
     Hit? hit;
     int start;
-    bool busy, plain;
+    bool busy, plain, missing;
     bool Markdown => Path.GetExtension(slice?.Document.Path)?.ToLowerInvariant() is ".md" or ".markdown";
     string endpoint = "";
 
@@ -143,6 +148,7 @@
         }
         catch (RequestFailed e)
         {
+            missing = e.Code == "not_found";
             error = e.Message;
         }
         finally

@@ -1,12 +1,13 @@
 <details class="popup picker">
-    <summary aria-label="Choose collection" title="Choose collection">
+    <summary title="Choose collection">
         <Glyph Value="@(new I.Library())" />
         <span class="truncate">@(State.Current?.Name ?? "Collections")</span>
+        <span class="sr-only"> · Choose collection</span>
         <Glyph Value="@(new I.ChevronDown())" Size="16px" />
     </summary>
     <section class="popover">
         <div class="pop-title">Collections
-            <button type="button" class="icon" title="Refresh collections" aria-label="Refresh collections" @onclick="State.Refresh"><Glyph Value="@(new I.ArrowClockwise())" Size="16px" /></button>
+            <button type="button" class="icon" title="Refresh collections" aria-label="Refresh collections" @onclick="State.RefreshWorkspace"><Glyph Value="@(new I.ArrowClockwise())" Size="16px" /></button>
         </div>
         <div class="filter">
             <Glyph Value="@(new I.Search())" Size="18px" />

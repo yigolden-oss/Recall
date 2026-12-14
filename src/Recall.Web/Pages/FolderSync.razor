@@ -1,12 +1,12 @@
 @implements IDisposable
 
-<div class="page-head">
+<div class="page-head sync-head">
     <h1 tabindex="-1">Sync</h1>
     @if (Folders)
     {
         <div class="actions">
-            <button class="button" disabled="@(loading || State.Busy)" @onclick="Preview">
-                <Glyph Value="@(new I.ArrowClockwise())" Size="17px" />Refresh preview
+            <button class="button" aria-label="Refresh preview" title="Refresh preview" disabled="@(loading || State.Busy)" @onclick="Preview">
+                <Glyph Value="@(new I.ArrowClockwise())" Size="17px" /><span>Refresh preview</span>
             </button>
             @if (Api.CanManage)
             {

@@ -46,6 +46,10 @@ else if (Memory.Results is { } result)
     <div class="results" data-scroll="results">
         <div class="result-info" role="status">
             <strong>@Count(result.Results.Length, "passage")</strong>
+            @if (Memory.Query.Trim() != Memory.Submitted)
+            {
+                <span class="truncate" title="@Memory.Submitted">for “@Memory.Submitted”</span>
+            }
             <span class="badge">@ModeName(result.Mode)</span>
             @if (result.Incomplete)
             {

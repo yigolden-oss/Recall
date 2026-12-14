@@ -1,4 +1,4 @@
-<FluentDialog Modal="true" TrapFocus="true" PreventScroll="true" Hidden="false" HiddenChanged="Hide" AriaLabelledby="prompt-title"
+<FluentDialog Modal="true" TrapFocus="true" PreventScroll="true" Hidden="false" HiddenChanged="Hide" AriaLabel="@Command.Title"
               Class="prompt" Style="--dialog-width: min(470px, calc(100vw - 32px)); --dialog-height: auto;">
     <div class="prompt-content" @onkeydown="Key">
         <h2 id="prompt-title">@Command.Title</h2>
@@ -28,7 +28,9 @@
 </FluentDialog>
 
 @code {
-    Prompt Command => State.Dialog!;
+    // Keep this keyed dialog's prompt through its final render on dismissal.
+    Prompt Command = default!;
+    protected override void OnInitialized() => Command = State.Dialog!;
     string? value, error;
     bool stale;
     bool Disabled => stale || State.Busy || (Command.Field != null && string.IsNullOrWhiteSpace(value)) ||

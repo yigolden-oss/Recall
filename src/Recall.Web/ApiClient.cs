@@ -38,6 +38,9 @@ internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
         }
         _token = access.Mode == "manage" ? launch ?? _token ?? saved : null;
         Remembered = saved != null && await RememberAsync(_token != null) && _token != null;
+        // Only reconnect resumes operation polling. An unrelated successful read
+        // must not remove the reconnect control while a write has an unknown outcome.
+        Offline = false;
         Changed?.Invoke();
     }
 
@@ -85,11 +88,6 @@ internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
         try
         {
             using HttpResponseMessage response = await http.SendAsync(request);
-            if (Offline)
-            {
-                Offline = false;
-                Changed?.Invoke();
-            }
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 await SignOutAsync();
