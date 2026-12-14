@@ -44,7 +44,9 @@ Opening the address without the launch token gives read-only access unless this 
 
 **Remember on this browser** saves the token for this workspace in browser storage. A different service later using the same origin could read it. **Forget token** clears saved access and signs out other open tabs on that origin. After a port change, reopen the private link. If a link leaks, restart with `recall serve --rotate-token` to invalidate it.
 
-On Linux, `management.token` in the Recall home must be a private file with mode `0600`. Remove group and other write access to the Recall home. The server requires Unix file permissions.
+On Linux, `management.token` in the Recall home must be a private file with mode `0600`. Remove group and other write access to the Recall home.
+
+On Windows, the default home is `%LOCALAPPDATA%\Recall`. Use a local directory with Windows access controls, such as an NTFS folder. Only your account, SYSTEM and Administrators may own or modify the home or have access to `management.token`. Recall creates the token with access restricted to your account.
 
 The CLI and web workspace share a single writer. If another write is running, let it finish before trying again. After a disconnect, use **Reconnect** to check progress. Operation history lives in memory for up to 30 minutes and keeps the latest 64 operations. After a restart or lost response, check the refreshed collection or model status before repeating a change. The browser never automatically retries a write.
 

@@ -19,15 +19,16 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
 
     private FileInfo CheckPermissions()
     {
+        var info = new FileInfo(_file);
         if (OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("This build of serve requires Unix file permissions.");
+            WindowsPermissions.Check(new DirectoryInfo(home.Home), info);
+            return info;
         }
         if ((File.GetUnixFileMode(home.Home) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
         {
             throw new UnauthorizedAccessException("Remove group and other write access from the Recall home before serving.");
         }
-        var info = new FileInfo(_file);
         if (info.LinkTarget != null || (info.Exists && info.UnixFileMode != Private))
         {
             throw new UnauthorizedAccessException("The workspace management token must be a private file (mode 0600).");
@@ -41,23 +42,21 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
     public void Initialize(bool rotate)
     {
         FileInfo info = CheckPermissions();
-        if (OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException();
-        }
         if (!info.Exists || rotate)
         {
             string temp = Path.Combine(home.Home, Id.New("token"));
             try
             {
                 string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('/', '_').Replace('+', '-');
-                using (var stream = new FileStream(temp, new FileStreamOptions
-                {
-                    Mode = FileMode.CreateNew,
-                    Access = FileAccess.Write,
-                    Share = FileShare.None,
-                    UnixCreateMode = Private
-                }))
+                using (var stream = OperatingSystem.IsWindows()
+                    ? WindowsPermissions.CreateToken(temp)
+                    : new FileStream(temp, new FileStreamOptions
+                        {
+                            Mode = FileMode.CreateNew,
+                            Access = FileAccess.Write,
+                            Share = FileShare.None,
+                            UnixCreateMode = Private
+                        }))
                 {
                     stream.Write(Encoding.ASCII.GetBytes(token));
                 }

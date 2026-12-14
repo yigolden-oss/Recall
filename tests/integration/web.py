@@ -39,10 +39,15 @@ class Web(Cli):
                 self.token = match.group(1)
                 yield
             finally:
+                expected = 0
                 if process.poll() is None:
-                    os.killpg(process.pid, signal.SIGINT)
+                    if os.name == "nt":
+                        process.terminate()
+                        expected = 1
+                    else:
+                        os.killpg(process.pid, signal.SIGINT)
                 out, err = process.communicate(timeout=30)
-                self.assertEqual(0, process.returncode, err)
+                self.assertEqual(expected, process.returncode, err)
                 self.assertNotIn(getattr(self, "token", "sentinel"), out + err)
                 self.assertNotIn("secret-marker", out + err)
 
@@ -243,6 +248,20 @@ class Writes(Web):
 
 
 class Hosting(Web):
+    def expose_token(self):
+        token = self.home / "management.token"
+        if os.name == "nt":
+            subprocess.run(["icacls", token, "/grant", "*S-1-1-0:R"], check=True)
+        else:
+            token.chmod(0o644)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACLs")
+    def test_shared_home(self):
+        self.home.mkdir()
+        subprocess.run(["icacls", self.home, "/grant", "*S-1-1-0:W"], check=True)
+        self.assertIn("private Recall home", self.cli("serve", "--port", str(free_port()), ok=False))
+        self.assertFalse((self.home / "management.token").exists())
+
     def test_access(self):
         with self.serve():
             access = self.api("/access")
@@ -255,14 +274,15 @@ class Hosting(Web):
                 self.api("/access", headers=headers, token=self.token, status=403)
             self.api("/access", headers={"Origin": self.origin})
             token = self.token
-            self.assertEqual(0o600, (self.home / "management.token").stat().st_mode & 0o777)
+            if os.name != "nt":
+                self.assertEqual(0o600, (self.home / "management.token").stat().st_mode & 0o777)
             self.assertIn("--port", self.cli("serve", "--port", str(self.port), "--rotate-token", ok=False))
         with self.serve():
             self.assertEqual(token, self.token)
         with self.serve("--rotate-token"):
             self.assertNotEqual(token, self.token)
             self.assertEqual(access, self.api("/access", token=token))
-        (self.home / "management.token").chmod(0o644)
+        self.expose_token()
         self.assertIn("private", self.cli("serve", "--port", str(self.port), ok=False))
 
     def test_live_rotation(self):
@@ -273,8 +293,7 @@ class Hosting(Web):
                 self.port = first_port
                 self.api("/collections", "POST", {"name": "old"}, token=old_token, status=401)
                 self.assertEqual("manage", self.api("/access", token=self.token)["mode"])
-                token_file = self.home / "management.token"
-                token_file.chmod(0o644)
+                self.expose_token()
                 self.assertEqual("read-only", self.api("/access", token=self.token)["mode"])
                 self.api("/collections", "POST", {"name": "unsafe"}, token=self.token, status=401)
                 self.assertFalse(self.api("/collections")["collections"])
@@ -295,7 +314,7 @@ class Hosting(Web):
                     self.assertNotEqual(first, self.api("/access"))
         finally:
             for process in processes:
-                process.send_signal(signal.SIGINT)
+                process.send_signal(signal.SIGTERM if os.name == "nt" else signal.SIGINT)
                 process.communicate(timeout=10)
 
     def test_site(self):

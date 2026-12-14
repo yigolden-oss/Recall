@@ -42,7 +42,11 @@ internal static class Serve
 
     private static async Task<Store> StartAsync(Workspace home, WebApplication app, string origin, ManagementAccess access, bool rotate, CancellationToken cancellation)
     {
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(home.Home);
+        }
+        else
         {
             Directory.CreateDirectory(home.Home, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
