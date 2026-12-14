@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>recall</AssemblyName>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Recall.Core/Recall.Core.csproj" />
+    <ProjectReference Include="../Recall.Sqlite/Recall.Sqlite.csproj" />
+    <ProjectReference Include="../Recall.Search/Recall.Search.csproj" />
+    <ProjectReference Include="../Recall.Extraction/Recall.Extraction.csproj" />
+    <ProjectReference Include="../Recall.Embeddings/Recall.Embeddings.csproj" />
+    <PackageReference Include="System.CommandLine" Version="3.0.1" />
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+  </ItemGroup>
+</Project>

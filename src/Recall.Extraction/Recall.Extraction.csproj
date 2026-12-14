@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Recall.Core/Recall.Core.csproj" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="CommunityToolkit.DocumentExtraction.PdfPig" Version="1.0.0-preview" />
+  </ItemGroup>
+</Project>

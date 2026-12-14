@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/Recall/Recall.csproj" />
+  <Project Path="src/Recall.Core/Recall.Core.csproj" />
+  <Project Path="src/Recall.Embeddings/Recall.Embeddings.csproj" />
+  <Project Path="src/Recall.Extraction/Recall.Extraction.csproj" />
+  <Project Path="src/Recall.Search/Recall.Search.csproj" />
+  <Project Path="src/Recall.Sqlite/Recall.Sqlite.csproj" />
+  <Project Path="tests/Recall.Tests/Recall.Tests.csproj" />
+</Solution>

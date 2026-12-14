@@ -1,0 +1,9 @@
+<Project Sdk="MSTest.Sdk/4.5.3">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Recall.Core/Recall.Core.csproj" />
+    <ProjectReference Include="../../src/Recall.Sqlite/Recall.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Recall.Search/Recall.Search.csproj" />
+    <ProjectReference Include="../../src/Recall.Extraction/Recall.Extraction.csproj" />
+    <ProjectReference Include="../../src/Recall.Embeddings/Recall.Embeddings.csproj" />
+  </ItemGroup>
+</Project>

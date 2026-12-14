@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Recall.Core/Recall.Core.csproj" />
+    <PackageReference Include="LeanCorpus" Version="4.1.0" />
+  </ItemGroup>
+</Project>
