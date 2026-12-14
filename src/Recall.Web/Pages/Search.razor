@@ -44,8 +44,8 @@ else if (loading)
 else if (Memory.Results is { } result)
 {
     <div class="results" data-scroll="results">
-        <div class="result-info" role="status">
-            <strong>@Count(result.Results.Length, "passage")</strong>
+        <div class="result-info">
+            <strong role="status">@Count(result.Results.Length, "passage")</strong>
             @if (Memory.Query.Trim() != Memory.Submitted)
             {
                 <span class="truncate" title="@Memory.Submitted">for “@Memory.Submitted”</span>
@@ -59,6 +59,10 @@ else if (Memory.Results is { } result)
             {
                 <span class="muted">@(State.Library!.Reason ?? result.Reason) <a class="inline-link" href="/models">Models</a></span>
             }
+            @if (result.Results.Length > PageSize)
+            {
+                @Pager
+            }
         </div>
         @if (result.Results.Length == 0)
         {
@@ -66,10 +70,14 @@ else if (Memory.Results is { } result)
         }
         else
         {
-            @for (int i = 0; i < result.Results.Length; i++)
+            @for (int i = Memory.Offset; i < End; i++)
             {
                 Hit hit = result.Results[i];
                 <ResultCard @key="hit" Item="hit" Rank="@(i + 1)" />
+            }
+            @if (result.Results.Length > PageSize)
+            {
+                @Pager
             }
         }
     </div>
@@ -86,8 +94,38 @@ else
 
 @code {
     SearchState Memory => State.Search;
+    const int PageSize = 25;
+    int Total => Memory.Results?.Results.Length ?? 0;
+    int End => Math.Min(Total, Memory.Offset + PageSize);
     bool loading, disposed;
     string? error;
+
+    RenderFragment Pager => @<div class="result-pager">
+        <button class="icon" aria-label="Previous results" disabled="@(Memory.Offset == 0)" @onclick="@(() => Move(Memory.Offset - PageSize))">
+            <Glyph Value="@(new I.ChevronLeft())" Size="16px" />
+        </button>
+        <select value="@Memory.Offset" aria-label="Results page" @onchange="ChangePage">
+            @for (int start = 0; start < Total; start += PageSize)
+            {
+                <option value="@start">@(start + 1)–@Math.Min(Total, start + PageSize) of @Total</option>
+            }
+        </select>
+        <button class="icon" aria-label="Next results" disabled="@(End == Total)" @onclick="@(() => Move(End))">
+            <Glyph Value="@(new I.ChevronRight())" Size="16px" />
+        </button>
+    </div>;
+
+    async Task ChangePage(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out int offset)) await Move(offset);
+    }
+
+    async Task Move(int offset)
+    {
+        Memory.Offset = offset;
+        await JS.InvokeVoidAsync("recall.resetScroll", "results");
+        await JS.InvokeVoidAsync("recall.focus", ".result h2 a");
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -108,10 +146,14 @@ else
         loading = true;
         error = null;
         Memory.Results = null;
+        Memory.Offset = 0;
+        Memory.JsonVisible.Clear();
         Memory.Expanded.Clear();
         var request = new SearchRequest(Memory.Query.Trim(), Memory.Mode == "" ? null : Memory.Mode, Memory.Limit);
         try
         {
+            await JS.InvokeVoidAsync("recall.resetScroll", "results");
+            if (disposed) return;
             var result = await Api.Post($"{State.Scope}/search", request, Json.SearchRequest, Json.Hits);
             if (disposed) return;
             Memory.Submitted = request.Query;

@@ -174,6 +174,8 @@ else
         {
             State.Navigate(State.Link("documents"), true);
         }
+        await JS.InvokeVoidAsync("recall.resetScroll", "documents");
+        if (disposed) return;
         await Load();
     }
 
@@ -189,7 +191,7 @@ else
             page = result;
             if (Memory.Offset > 0 && page.Documents.Length == 0)
             {
-                await Move(Memory.Offset - 50);
+                await Move((page.Total - 1) / 50 * 50);
                 return;
             }
             if (!page.Documents.Any(d => d.DocumentId == Memory.Selected))

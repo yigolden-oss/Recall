@@ -34,11 +34,11 @@
             <Glyph Value="@(new I.TextAlignLeft())" Size="17px" />@(Context == null ? "Show context" : "Hide context")
         </button>
         <button @onclick="Copy"><Glyph Value="@(new I.Copy())" Size="17px" />Copy citation</button>
-        <button @onclick="@(() => showJson = !showJson)" aria-expanded="@(showJson ? "true" : "false")">
-            <Glyph Value="@(new I.Code())" Size="17px" />@(showJson ? "Hide JSON" : "View JSON")
+        <button @onclick="ToggleJson" aria-expanded="@(ShowJson ? "true" : "false")">
+            <Glyph Value="@(new I.Code())" Size="17px" />@(ShowJson ? "Hide JSON" : "View JSON")
         </button>
     </div>
-    @if (showJson)
+    @if (ShowJson)
     {
         <pre tabindex="0">@JsonSerializer.Serialize(Item, Pretty.Hit)</pre>
     }
@@ -50,8 +50,14 @@
     static readonly ApiJson Pretty = new(new JsonSerializerOptions(ApiJson.Default.Options) { WriteIndented = true });
     string Link => State.Link($"documents/{Item.DocumentId}#{Item.ChunkId}");
     PassageContext? Context => State.Search.Expanded.GetValueOrDefault(Item.ChunkId);
-    bool showJson, busy;
+    bool ShowJson => State.Search.JsonVisible.Contains(Item.ChunkId);
+    bool busy;
     string? message;
+
+    void ToggleJson()
+    {
+        if (!State.Search.JsonVisible.Remove(Item.ChunkId)) State.Search.JsonVisible.Add(Item.ChunkId);
+    }
 
     Task Copy() => State.CopyAsync($"{Item.Collection} / {Item.Path} (rev {Item.Revision}, {Reference(Item)}) {Item.Heading}\n{Item.Content}\n[{Item.DocumentId} {Item.ChunkId}]", "Citation");
 

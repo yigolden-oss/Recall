@@ -97,7 +97,12 @@
                 document.querySelector("main h1")?.focus({ preventScroll: true });
             });
         },
-        resetScroll: () => positions.clear(),
+        resetScroll(key) {
+            if (!key) return positions.clear();
+            positions.delete(key);
+            const el = document.querySelector('[data-scroll="' + key + '"]');
+            if (el) el.scrollTop = 0;
+        },
         restore(key) {
             const el = document.querySelector('[data-scroll="' + key + '"]');
             if (el) el.scrollTop = positions.get(key) ?? 0;

@@ -107,14 +107,17 @@ else
                     }
                     @if (source.Paths.Any(x => x.Action == "unchanged"))
                     {
-                        <details class="metadata">
-                            <summary>Unchanged files <Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
-                            @foreach (var file in source.Paths.Where(x => x.Action == "unchanged"))
+                        <details class="metadata" open="@expanded.Contains(source.SourceId)">
+                            <summary @onclick="@(() => Toggle(source.SourceId))" @onclick:preventDefault>Unchanged files <Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
+                            @if (expanded.Contains(source.SourceId))
                             {
-                                <div class="path-row">
-                                    <span class="row-text">@Relative(file.Path, source.Root)</span>
-                                    <span class="rev">rev @file.Revision</span>
-                                </div>
+                                @foreach (var file in source.Paths.Where(x => x.Action == "unchanged"))
+                                {
+                                    <div class="path-row">
+                                        <span class="row-text">@Relative(file.Path, source.Root)</span>
+                                        <span class="rev">rev @file.Revision</span>
+                                    </div>
+                                }
                             }
                         </details>
                     }
@@ -130,6 +133,7 @@ else
 
 @code {
     SyncReview? plan;
+    readonly HashSet<string> expanded = [];
     bool loading, prune, disposed;
     string? error;
     bool Folders => State.Current!.Sources.Any(s => s.Folder);
@@ -137,12 +141,18 @@ else
 
     protected override Task OnInitializedAsync() => Folders ? Preview() : Task.CompletedTask;
 
+    void Toggle(string source)
+    {
+        if (!expanded.Remove(source)) expanded.Add(source);
+    }
+
     async Task Preview()
     {
         if (loading) return;
         loading = true;
         error = null;
         plan = null;
+        expanded.Clear();
         try
         {
             var response = await Api.Post($"{State.Scope}/sync/preview", new PreviewRequest(prune), Json.PreviewRequest, Json.SyncReview);

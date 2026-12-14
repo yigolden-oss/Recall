@@ -39,6 +39,10 @@ class Browser(Web):
             self.outbound.add(url.hostname)
             route.abort()
         else:
+            if "authorization" in route.request.headers:
+                write = route.request.method in ("POST", "DELETE") and not url.path.endswith(("/search", "/sync/preview"))
+                if url.path != "/api/access" and not write:
+                    self.errors.append("Unexpected credential on a read or asset request")
             route.continue_()
 
     def observe(self, page):
@@ -133,6 +137,10 @@ class Browser(Web):
             query = page.get_by_label("Query")
             query.fill("owls")
             query.press("Enter")
+            self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.origin)
+            page.get_by_text("Copy citation").click()
+            expect(page.locator(".toasts")).to_contain_text("Citation copied")
+            self.assertIn(hit["chunkId"], page.evaluate("navigator.clipboard.readText()"))
             page.get_by_text("View JSON").click()
             expect(page.locator(".result pre")).to_contain_text(hit["chunkId"])
             page.get_by_text("Show context").click()
@@ -143,6 +151,7 @@ class Browser(Web):
             self.assertNotIn("note.md", page.url)
             page.go_back()
             expect(query).to_have_value("owls")
+            expect(page.locator(".result pre")).to_contain_text(hit["chunkId"])
             expect(page.locator(".neighbor").last).to_contain_text("bridge")
             query.fill("absent")
             query.press("Enter")
@@ -260,6 +269,9 @@ class Browser(Web):
             read = self.open(False)
             read.get_by_role("link", name="Preview sync", exact=True).click()
             expect(read.locator(".path-row.missing")).to_have_count(1)
+            expect(read.locator(".review .metadata .path-row")).to_have_count(0)
+            read.get_by_text("Unchanged files").click()
+            expect(read.locator(".review .metadata .path-row")).to_contain_text("1.txt")
             expect(read.get_by_text("Apply sync", exact=True)).to_have_count(0)
             page = self.open()
             page.get_by_role("link", name="Preview sync", exact=True).click()
@@ -382,6 +394,15 @@ class Browser(Web):
             self.assertTrue(any(n["role"]["value"] == "status" and
                                 any(p["name"] == "live" and p["value"]["value"] == "polite" for p in n.get("properties", ()))
                                 for n in tree["nodes"]))
+            page.get_by_label("Limit", exact=True).fill("1000")
+            query.press("Enter")
+            expect(page.locator(".result-info")).to_contain_text("160 passages")
+            expect(page.locator(".result")).to_have_count(25)
+            page.get_by_label("Next results").first.click()
+            expect(page.locator(".rank").first).to_have_text("26")
+            page.get_by_label("Results page").first.select_option("150")
+            expect(page.locator(".result")).to_have_count(10)
+            expect(page.locator(".rank").first).to_have_text("151")
             session.send("Emulation.clearDeviceMetricsOverride")
             page.set_viewport_size({"width": 959, "height": 700})
             page.locator(".result .inline-link").first.click()
@@ -389,6 +410,9 @@ class Browser(Web):
             page.set_viewport_size({"width": 960, "height": 700})
             expect(page.locator(".catalogue")).to_be_visible()
             expect(page.locator("mark")).to_contain_text("sparrows")
+            page.go_back()
+            expect(page.locator(".rank").first).to_have_text("151")
+            expect(page.get_by_label("Results page").first).to_have_value("150")
             self.assertEqual(0, page.evaluate("document.documentElement.scrollWidth - innerWidth"))
 
     def test_changed_workspace(self):

@@ -331,6 +331,9 @@ p + .bullet { margin-top: .6em; }
 .result-info, .result-actions, .result-actions button { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
 .result-info { margin-bottom: 14px; }
 .result-info strong { font-size: 15px; }
+.result-pager { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); margin-left: auto; }
+.result-pager select { border-radius: 6px; background: var(--paper); border: 1px solid var(--border); min-height: 32px; padding: 0 8px; }
+.results > .result-pager { justify-content: center; margin-top: 14px; }
 .result { padding: 20px 24px 12px; overflow-wrap: anywhere; }
 .result + .result { margin-top: 14px; }
 .result .row { gap: 14px; }

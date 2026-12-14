@@ -38,6 +38,8 @@ internal sealed class SearchState
     public int Limit { get; set; } = 10;
     public Hits? Results { get; set; }
     public string? Submitted { get; set; }
+    public int Offset { get; set; }
+    public HashSet<string> JsonVisible { get; } = [];
     public Dictionary<string, PassageContext> Expanded { get; } = [];
 }
 
