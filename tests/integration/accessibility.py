@@ -48,6 +48,27 @@ class Accessibility(BrowserCase):
                 self.audit(page, "create collection", page.locator(".prompt-content"))
                 page.close()
 
+    def test_progress(self):
+        import fcntl
+        self.cli("collection", "create", "Library")
+        note = self.cwd / "entry.txt"
+        note.write_text("Original")
+        self.cli("add", "Library", note)
+        note.write_text("Revision")
+        with self.serve():
+            page = self.view("light", 1280)
+            with next((self.home / "indexes").glob("*/lease")).open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH)
+                page.get_by_text("Update from file", exact=True).click()
+                page.locator(".prompt-content input").fill(str(note))
+                page.locator(".prompt-content").get_by_role("button", name="Update from file").click()
+                progress = page.get_by_role("progressbar", name="Updating index")
+                self.audit(page, "progress", progress)
+                page.set_viewport_size({"width": 320, "height": 600})
+                self.audit(page, "narrow progress", progress)
+            expect(page.locator(".operation")).to_contain_text("rev 2")
+            page.close()
+
     def test_workspace(self):
         self.cli("collection", "create", "Library")
         folder = self.cwd / "handbook"

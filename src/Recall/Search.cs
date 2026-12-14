@@ -14,30 +14,33 @@ internal static partial class Program
         var mode = new Option<string>("--mode") { Description = "keyword, semantic or hybrid" };
         var limit = new Option<int>("--limit") { DefaultValueFactory = _ => 10, Description = "Maximum results (1–1000)" };
         var search = new Command("search", "Search stored documents offline") { name, query, mode, limit };
-        search.SetAction(p => Run(false, (store, models) =>
+        search.SetAction(p => Run(p, false, (store, models, progress) =>
         {
+            progress.Report?.Invoke(new("Searching documents"));
             var service = new Retrieval(store, new Corpus(store.Home), models);
             SearchResult result = service.Search([store.Require(p.GetRequiredValue(name)).Id],
                 p.GetRequiredValue(query), p.GetValue(mode), p.GetValue(limit));
-            if (p.GetValue(Json))
+            return new(output =>
             {
-                WriteJson(result);
-            }
-            else
-            {
-                Console.WriteLine($"{result.Mode} {result.Reason}");
-                if (result.Incomplete)
+                if (p.GetValue(Json))
                 {
-                    Console.Error.WriteLine("Indexing incomplete. Run recall collection reindex <name>.");
+                    output.WriteJson(result);
                 }
+                else
+                {
+                    output.Out.WriteLine($"{result.Mode} {result.Reason}");
+                    if (result.Incomplete)
+                    {
+                        output.Error.WriteLine("Indexing incomplete. Run recall collection reindex <name>.");
+                    }
 
-                foreach (Citation c in result.Results)
-                {
-                    string location = c.Page == null ? $"lines {c.FirstLine}–{c.LastLine}" : $"page {c.Page}";
-                    Console.WriteLine($"{c.SourceName} / {c.Path} ({location}) {c.Heading} [{c.DocumentId} {c.ChunkId}]\n{c.Content}\n");
+                    foreach (Citation c in result.Results)
+                    {
+                        string location = c.Page == null ? $"lines {c.FirstLine}–{c.LastLine}" : $"page {c.Page}";
+                        output.Out.WriteLine($"{c.SourceName} / {c.Path} ({location}) {c.Heading} [{c.DocumentId} {c.ChunkId}]\n{c.Content}\n");
+                    }
                 }
-            }
-            return 0;
+            });
         }));
         root.Add(search);
     }

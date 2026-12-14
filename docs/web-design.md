@@ -113,6 +113,14 @@ List locally available revisions, origins, fingerprints, dimensions, validation 
 
 ### Long operations and errors
 
+An accepted management write returns `202`, a `Location` header and the initial `OperationView`. The status resource is `GET /api/operations/{id}`. Its `/events` child streams `text/event-stream` with event type `operation` and one JSON snapshot per event. Both routes allow the same reads and enforce the host and origin policy. No management token belongs in either URL. Unknown and expired IDs return a JSON 404 before streaming starts. Retain at most 64 jobs and expire finished jobs after 30 minutes.
+
+The CLI and host consume the same phase callbacks. Optional `processed` and `total` are 64-bit integers. The optional `unit` is `files`, `documents`, `chunks` or `bytes`. Each phase starts its own counts. Only `status` of `completed` or `failed` ends observation. A full bar can precede finalization, and a failed operation carries an `ApiError`. Model activation and reindexing work across all collections.
+
+Under the job lock, each subscriber receives the latest snapshot and its own capacity-one channel. A new snapshot replaces an unread one. Ordinary count changes are throttled to 200 ms. Phase boundaries, final counts, summaries and terminal state bypass the throttle. Serialization and network writes run outside the lock. Ten seconds of silence produces a fresh elapsed-time snapshot. A late subscriber gets the terminal snapshot once. Disconnect and host shutdown release subscriptions independently of the writer lease.
+
+The browser observes one accepted operation at a time. After EOF, invalid events, a missing stream route or 25 seconds of silence, it checks status. While still running it retries streaming twice with bounded delays, then polls at 180 ms during the first second and 600 ms thereafter. Only a status 404 expires history and triggers a workspace refresh. If status is unreachable, **Reconnect** resumes observation of the same ID. It never submits the write again. All completion paths use the same callbacks, refresh and notification. Local timers advance between snapshots and stop at completion. Read requests, sync preview and checks before acceptance show local elapsed time without creating jobs.
+
 Show an operation panel for imports, sync, reindexing, downloads and model changes. Display the target, phase, elapsed time and available counts. Use indeterminate progress where totals are unknown. Keep the panel available across pages. Disable duplicate submissions while a write is running. On disconnect, show **Server unavailable** and offer reconnect. Check operation status before offering a retry. Never automatically replay a write.
 
 ## Access and privacy
@@ -143,6 +151,7 @@ Use same-origin JSON under `/api`. In the table, `C` expands to `/collections/{c
 | Bearer | `POST C/sync/preview` | Read-only preview for `path`, optional `source` and `prune`, returning a plan digest |
 | Anonymous | `GET /models`, `GET /models/{key}` | Local package list and details |
 | Anonymous | `GET /operations/{id}` | Read status and sanitized outcomes by opaque operation ID |
+| Anonymous | `GET /operations/{id}/events` | Stream current operation snapshots over SSE |
 | Bearer | `POST /collections`, `DELETE C`, `POST C/reindex` | Create, remove or rebuild the shared index |
 | Bearer | `POST C/sources` | Add by absolute `path`, optional `source` name and `folder` flag |
 | Bearer | `POST C/documents/{id}/update`, `DELETE C/documents/{id}` | Refresh from the supplied absolute `path` or remove the stored revision |

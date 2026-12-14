@@ -37,7 +37,7 @@ class Web(Cli):
                 match = re.fullmatch(r"Open " + re.escape(self.origin) + r"/\?token=([\w-]{43})", launch)
                 self.assertIsNotNone(match)
                 self.token = match.group(1)
-                yield
+                yield process
             finally:
                 expected = 0
                 if process.poll() is None:
@@ -73,6 +73,30 @@ class Web(Cli):
         headers, body = self.request("/api" + path, *args, **kwargs)
         self.assertEqual("no-store", headers["Cache-Control"])
         return json.loads(body) if body else None
+
+    @contextmanager
+    def events(self, operation):
+        connection = http.client.HTTPConnection("localhost", self.port, timeout=15)
+        try:
+            connection.request("GET", "/api" + operation + "/events", headers={"Accept": "text/event-stream"})
+            with connection.getresponse() as response:
+                self.assertEqual(200, response.status)
+                self.assertEqual("text/event-stream", response.headers.get_content_type())
+                self.assertIn("no-store", response.headers["Cache-Control"])
+
+                def snapshots():
+                    while line := response.readline():
+                        self.assertEqual(b"event: operation", line.rstrip())
+                        data = response.readline()
+                        self.assertTrue(data.startswith(b"data: {"), data[:100])
+                        self.assertEqual(b"", response.readline().strip())
+                        result = json.loads(data[6:])
+                        self.assertEqual("/api" + operation, result["statusUrl"])
+                        yield result
+
+                yield snapshots()
+        finally:
+            connection.close()
 
     def start(self, path, body=None, method="POST"):
         headers, data = self.request("/api" + path, method, body, token=self.token, status=202)
@@ -208,25 +232,86 @@ class Writes(Web):
             with lease.open("rb") as handle:
                 fcntl.flock(handle, fcntl.LOCK_SH)
                 operation = self.start(c + "/sources", {"path": str(folder)})
-                deadline = time.monotonic() + 20
-                while (progress := self.api(operation)).get("total") is None:
-                    self.assertLess(time.monotonic(), deadline)
-                    time.sleep(.02)
-                self.assertEqual("running", progress["status"])
-                self.assertEqual("Updating index", progress["phase"])
-                self.assertEqual(130, progress["total"])
-                self.assertEqual(0, progress["processed"])
-                self.assertEqual(130, progress["changes"]["added"])
-            while (result := self.api(operation))["status"] == "running":
-                self.assertLess(time.monotonic(), deadline)
-                time.sleep(.03)
-            self.assertEqual("completed", result["status"])
-            self.assertEqual(result["processed"], result["total"])
-            self.assertEqual("ready", result["indexStatus"])
+                with self.events(operation) as first, self.events(operation) as slow:
+                    progress = next(event for event in first if event["phase"] == "Updating index")
+                    self.assertEqual("running", progress["status"])
+                    self.assertEqual(("documents", 0, 130), (progress["unit"], progress["processed"], progress["total"]))
+                    self.assertEqual(130, progress["changes"]["added"])
+                    with self.events(operation) as disconnected:
+                        self.assertEqual("Updating index", next(disconnected)["phase"])
+                    heartbeat = next(first)
+                    self.assertGreaterEqual(heartbeat["elapsedMs"] - progress["elapsedMs"], 9500)
+                    self.assertEqual("running", heartbeat["status"])
+                    self.assertEqual("running", self.api(operation)["status"])
+                    fcntl.flock(handle, fcntl.LOCK_UN)
+                    result = list(first)[-1]
+                    self.assertEqual("completed", result["status"])
+                    self.assertEqual("ready", result["indexStatus"])
+                    self.assertEqual(result, self.api(operation))
+                    self.assertEqual(result, list(slow)[-1])
+            with self.events(operation) as late:
+                self.assertEqual([result], list(late))
+            for headers in ({"Origin": "https://example.org"}, {"Host": "example.org"}, {"Sec-Fetch-Site": "cross-site"}):
+                self.api(operation + "/events", headers=headers, token=self.token, status=403)
             for i in range(64):
                 latest = self.write("/collections", {"name": f"collection-{i}"})
             self.api(operation, status=404)
+            self.api(operation + "/events", status=404)
             self.assertEqual(latest, self.api(latest["statusUrl"][4:]))
+
+    def test_failed_stream(self):
+        with self.serve():
+            operation = self.start("/models/install", {"path": str(self.cwd)})
+            with self.events(operation) as events:
+                result = list(events)[-1]
+            self.assertEqual("failed", result["status"])
+            self.assertTrue(result["error"]["code"])
+            self.assertEqual(self.api(operation), result)
+
+    def test_stream_after_index_failure(self):
+        import fcntl
+        c = "/collections/" + self.data("collection", "create", "a")["id"]
+        seed = self.cwd / "seed.txt"
+        seed.write_text("Garden")
+        self.cli("add", "a", seed)
+        seed.write_text("Revision")
+        with sqlite3.connect(self.home / "recall.db") as db:
+            db.execute("CREATE TRIGGER fail_ack BEFORE DELETE ON pending BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
+        db.close()
+        with self.serve():
+            with next((self.home / "indexes").glob("*/lease")).open("rb") as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH)
+                operation = self.start(c + "/sources", {"path": str(seed)})
+                with self.events(operation) as events:
+                    running = next(event for event in events if event["phase"] == "Updating index")
+                    self.assertEqual(1, running["changes"]["updated"])
+                    fcntl.flock(handle, fcntl.LOCK_UN)
+                    result = list(events)[-1]
+            self.assertEqual("failed", result["status"])
+            self.assertEqual(running["changes"], result["changes"])
+            self.assertTrue(result["error"]["code"])
+            self.assertIn("Saved changes", result["error"]["message"])
+            self.assertEqual(result, self.api(operation))
+            self.assertEqual(1, self.api(c)["pending"])
+
+    def test_shutdown_ends_stream_before_draining(self):
+        import fcntl
+        c = "/collections/" + self.data("collection", "create", "a")["id"]
+        seed = self.cwd / "seed.txt"
+        seed.write_text("Garden")
+        self.cli("add", "a", seed)
+        seed.write_text("Larkspur")
+        with self.serve("--progress", "always") as process:
+            with next((self.home / "indexes").glob("*/lease")).open("rb") as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH)
+                operation = self.start(c + "/sources", {"path": str(seed)})
+                with self.events(operation) as events:
+                    next(event for event in events if event["phase"] == "Updating index")
+                    os.killpg(process.pid, signal.SIGINT)
+                    self.assertEqual([], list(events))
+                    self.assertIsNone(process.poll())
+            self.assertEqual(0, process.wait(timeout=15))
+        self.assertTrue(self.data("search", "a", "Larkspur")["results"])
 
     def test_writer_and_shutdown(self):
         import fcntl
@@ -396,6 +481,7 @@ class Reads(Web):
             m = "/models/" + catalog["catalog"][0]["key"]
             self.read_matrix(m, status=404)
             self.read_matrix("/operations/unknown", status=404)
+            self.read_matrix("/operations/unknown/events", status=404)
             self.denied([("POST", "/collections"), ("DELETE", c), ("POST", c + "/reindex"),
                          ("POST", c + "/sources"), ("POST", d + "/update"), ("DELETE", d),
                          ("POST", c + "/sync/preview"), ("POST", c + "/sync"), ("POST", "/models/install"), ("POST", "/models/download"),
@@ -544,11 +630,44 @@ class Synchronization(Web):
 
 
 class ModelRoutes(Web):
+    def test_install_progress(self):
+        from pathlib import Path
+        package = self.cwd / "private-model"
+        package.mkdir()
+        manifest = (Path(__file__).resolve().parents[2] / "catalog/int8-v1.json").read_bytes()
+        (package / "manifest.json").write_bytes(manifest)
+        (package / "model.onnx").write_bytes(b"x" * 100000)
+        (package / "tokenizer.json").write_bytes(b"{}")
+        # Hold the last file open. Neither copying all known bytes nor a full
+        # progress bar can imply that digest verification has succeeded.
+        license_file = package / "LICENSE"
+        os.mkfifo(license_file)
+        with self.serve():
+            operation = self.start("/models/install", {"path": str(package)})
+            with self.events(operation) as events:
+                view = next(e for e in events if e["phase"] == "Copying model" and e["processed"] == e["total"])
+                self.assertEqual("running", view["status"])
+                self.assertEqual("bytes", view["unit"])
+                self.assertEqual(len(manifest) + 100002, view["processed"])
+                self.assertNotIn("private-model", json.dumps(view))
+                with license_file.open("wb", buffering=0) as gate:
+                    gate.write(b"Fixture")
+                result = list(events)[-1]
+            self.assertEqual("failed", result["status"])
+            self.assertEqual("Verifying model package", result["phase"])
+            self.assertEqual(result, self.api(operation))
+            self.assertEqual([], self.api("/models")["packages"])
+            self.assertFalse(list((self.home / "staging").iterdir()))
+
     def test_catalog(self):
         with self.serve():
             data = self.api("/models")
             self.assertEqual([], data["packages"])
-            self.assertEqual(2, len(data["catalog"]))
+            self.assertCountEqual([
+                ("multilingual-e5-small@int8-v1", 118054593 + 17082730),
+                ("multilingual-e5-small@fp32-v1", 470268533 + 17082730),
+                ("qwen3-embedding-0.6b@int8-v1", 613527539 + 11423705),
+            ], [(item["key"], item["bytes"]) for item in data["catalog"]])
             key = data["catalog"][0]["key"]
             url = "/models/" + key
             self.api(url, status=404)

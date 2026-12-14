@@ -53,6 +53,10 @@ else
                 <input type="search" placeholder="Filter by path…" aria-label="Filter by path" @bind="Memory.Filter" @bind:event="oninput" @bind:after="Filter" />
             </div>
             <div class="records" data-scroll="documents" aria-busy="@(loading ? "true" : "false")">
+                @if (loading)
+                {
+                    <div class="row" role="status"><FluentProgressRing Width="20px" />Loading documents… <Elapsed /></div>
+                }
                 @if (error != null)
                 {
                     <div class="alert">@error</div>
@@ -75,10 +79,6 @@ else
                             <span class="rev">rev @doc.Revision</span>
                         </a>
                     }
-                }
-                else
-                {
-                    <div class="empty"><FluentProgressRing /></div>
                 }
             </div>
             @if (page != null)

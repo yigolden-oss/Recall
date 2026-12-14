@@ -1,5 +1,41 @@
 # Web workspace release validation
 
+## Live operation progress
+
+The progress checks use a fresh Linux x64 NativeAOT host with the trimmed WebAssembly app embedded. See [CLI progress validation](release-validation.md#progress-reporting) for terminal behavior and shared callback tests. Use the E5 fixtures, Playwright browsers and local axe-core script described under [Reproduction](#reproduction). Set `RECALL_TEST_MODELS` and `RECALL_TEST_AXE` to their absolute paths before running these commands from the repository root.
+
+```sh
+dotnet build
+dotnet test
+./scripts/publish.sh linux-x64
+export RECALL_BIN="$PWD/artifacts/linux-x64/recall"
+python3 scripts/package.py
+python3 scripts/package.py --model "$RECALL_TEST_MODELS/multilingual-e5-small/int8-v1" --default multilingual-e5-small@int8-v1
+python3 scripts/verify.py --browser
+python3 scripts/verify.py --full --bundle
+python3 tests/integration/browser.py -v Browser.test_model_activation
+RECALL_TEST_BROWSER=firefox python3 tests/integration/browser.py -v
+RECALL_TEST_BROWSER=firefox python3 tests/integration/accessibility.py -v
+```
+
+Both packages from the 2026-12-14 progress run contain the same executable. Repackaging changes the archive checksums.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `recall` | 60,906,504 | `b5d49fa178fa956e40de098b6101982099844b18c5a02bd25d12f86a83ee2ae9` |
+| `recall-linux-x64.tar.gz` | 41,666,254 | `ef43c93591748d22007c693976c631cad860c8c1ade3db015c9bcbb5552a03c8` |
+| `recall-linux-x64-models.tar.gz` | 124,799,152 | `b636c75a8ce2b70057cdd931981e510216ae4e00f27094a7cac0d489a7dbe3a3` |
+
+The [host checks](../tests/integration/web.py) held indexing open after accepting a 130-file import. Two clients observed the same job and a third disconnected. The first stream delivered a running snapshot before the lock was released and a fresh elapsed time after ten seconds of silence. The slow reader and a late subscriber received the same final JSON object as the status route. Other cases covered a full byte count before digest rejection, a saved revision after failed indexing, access guards, history eviction at 64 jobs and shutdown while the writer was blocked. The stream closed before the accepted write finished draining.
+
+The [browser checks](../tests/integration/browser.py) counted one write, no status polling on a healthy stream and one completion refresh. They exercised unavailable, malformed, truncated, mismatched and silent streams, status recovery, bounded retries, polling, expired history and manual reconnect. Reconnect observed the original ID without replaying the request. Local elapsed time advanced during a stalled phase and stopped at completion. Preview and pre-acceptance checks displayed local timers without a job. The [accessibility suite](../tests/integration/accessibility.py) included a running progress bar at 1280 and 320 CSS pixels.
+
+The standard package run with Chromium passed 65 checks. Three model-dependent cases skipped by this configuration passed with local fixtures in the full run or the separate Chromium activation test. The full run with the INT8-default bundle passed 52 checks, including upgrades, offline hybrid search and network tracing. The Linux host skipped the Windows-only ACL check in both runs. The trace found no connection or send attempts in 20 CLI and MCP process trees. The web offline tests also passed with the download directed only to a local proxy.
+
+Firefox passed all 21 browser tests. Chromium also opened the bundled archive in hybrid mode. Both browsers passed all three axe-core suites, including the narrow progress panel. The SDK reported that the optional `wasm-tools` native runtime optimization was absent. Browser assembly trimming was enabled.
+
+## Original web workspace release
+
 Validated on 2026-12-14 with the product build from `0adfb12`. The [implementation record](web-implemention-record.md) tracks the 12 steps and the earlier [CLI release](release-validation.md) records the original baseline.
 
 [Desktop reader](images/web-documents.png) · [Hybrid search in dark mode](images/web-search.png) · [Phone citation](images/web-mobile.png)

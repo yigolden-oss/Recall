@@ -1,0 +1,46 @@
+@implements IDisposable
+
+<span class="elapsed" role="timer" aria-live="off">@($"{Milliseconds / 1000d:0.0} s")</span>
+
+@code {
+    [Parameter] public long ElapsedMs { get; set; }
+    [Parameter] public bool Running { get; set; } = true;
+
+    PeriodicTimer? timer;
+    long? last;
+    long start;
+    long Milliseconds => Running ? Environment.TickCount64 - start : ElapsedMs;
+
+    protected override void OnParametersSet()
+    {
+        if (!Running)
+        {
+            Dispose();
+            return;
+        }
+        if (last != ElapsedMs)
+        {
+            start = Environment.TickCount64 - ElapsedMs;
+            last = ElapsedMs;
+        }
+        if (timer == null)
+        {
+            timer = new(TimeSpan.FromMilliseconds(250));
+            _ = TickAsync(timer);
+        }
+    }
+
+    async Task TickAsync(PeriodicTimer clock)
+    {
+        while (await clock.WaitForNextTickAsync())
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        timer?.Dispose();
+        timer = null;
+    }
+}

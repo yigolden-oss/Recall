@@ -12,7 +12,7 @@
     {
         @if (State.Error == null)
         {
-            <div class="loading" role="status">Opening Recall…</div>
+            <div class="loading" role="status">Opening Recall… <Elapsed /></div>
         }
     }
     else if (State.Page == "models")
@@ -88,6 +88,7 @@
 
     public void Dispose()
     {
+        State.Dispose();
         State.Changed -= Update;
         Api.Changed -= Update;
         Navigation.LocationChanged -= LocationChanged;

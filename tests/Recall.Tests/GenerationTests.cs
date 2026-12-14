@@ -43,7 +43,8 @@ public class GenerationTests
             ingest.Add(b, file);
             File.Delete(file);
             var stub = new Stub(new Profile("test@1", "test"));
-            var service = new Indexing(db, index, stub);
+            var reports = new List<OperationProgress>();
+            var service = new Indexing(db, index, stub, reports.Add);
             service.Drain();
             IndexState original = db.State();
             using var reader = new Store(home, false);
@@ -65,7 +66,13 @@ public class GenerationTests
                 Assert.HasCount(2, new Retrieval(reader, index).Search([a.Id, b.Id], "heron").Results);
                 command.CommandText = "DROP TRIGGER full";
                 command.ExecuteNonQuery();
+                reports.Clear();
                 service.Rebuild(stub.Profile);
+                Assert.AreEqual("Validating model activation", reports[0].Phase);
+                Assert.Contains(new OperationProgress("Rechunking all collections", 2, 2, ProgressUnit.Documents), reports);
+                Assert.AreEqual(new OperationProgress("Embedding all collections", db.ChunkCount(), db.ChunkCount(), ProgressUnit.Chunks), reports[^3]);
+                Assert.AreEqual(new OperationProgress("Finalizing index"), reports[^2]);
+                Assert.AreEqual(new OperationProgress("Publishing shared index"), reports[^1]);
                 Assert.IsTrue(index.Exists(original.Generation));
                 Assert.AreEqual(stub.Profile, reader.State().Profile);
                 Assert.AreNotEqual(original.Generation, reader.State().Generation);

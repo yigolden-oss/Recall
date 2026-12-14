@@ -41,7 +41,7 @@ public sealed class Changes
     }
 }
 
-public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter? tokens = null, Action<Changes>? progress = null)
+public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter? tokens = null, Action<OperationProgress>? progress = null)
 {
     public static string Processing(string extraction, ITokenCounter? counter)
         => $"{extraction}:{Chunker.Version}:{(counter is null ? "estimate" : "e5")}";
@@ -52,6 +52,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
 
     public Changes Add(Collection collection, string path, string? sourceName = null)
     {
+        progress?.Invoke(new("Preparing documents"));
         path = Full(path);
         bool folder = Directory.Exists(path);
         if (!folder && !File.Exists(path))
@@ -86,7 +87,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
             {
                 throw new ArgumentException($"Source '{sourceName}' already tracks another file. Choose a different source name.");
             }
-            Import(collection, source, name, path, docs.GetValueOrDefault(name), result, false);
+            ImportSingle(collection, source, name, path, docs.GetValueOrDefault(name), result);
         }
         return result;
     }
@@ -96,6 +97,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
 
     public Changes Update(Collection collection, string path, string? sourceName = null, string? documentId = null)
     {
+        progress?.Invoke(new("Preparing documents"));
         path = Full(path);
         string normalized = path.Replace(Path.DirectorySeparatorChar, '/');
         Document[] targets = [.. store.Documents([collection.Id]).Where(d =>
@@ -120,13 +122,14 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         }
 
         var result = new Changes();
-        Import(collection, source, document.Path, Full(path), document, result, false);
+        ImportSingle(collection, source, document.Path, Full(path), document, result);
         return result;
     }
 
     public Changes Sync(Collection collection, string path, bool dryRun, bool prune, string? sourceName = null,
         ICollection<FileDecision>? review = null, IReadOnlySet<string>? approvedRemovals = null)
     {
+        progress?.Invoke(new("Preparing folder scan"));
         Source source = collection.Folder(sourceName);
         var result = new Changes { Review = review };
         Scan(collection, source, Full(path), Previous(collection, source), result, dryRun, prune, approvedRemovals);
@@ -136,6 +139,9 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
     private void Scan(Collection collection, Source source, string root, Dictionary<string, Document> previous, Changes result,
         bool dryRun, bool prune, IReadOnlySet<string>? approvedRemovals = null)
     {
+        const string Phase = "Scanning and extracting files";
+        long files = 0;
+        progress?.Invoke(new(Phase, files, null, ProgressUnit.Files));
         int failures = result.Failed;
         var directories = new Stack<DirectoryInfo>();
         directories.Push(new DirectoryInfo(root));
@@ -148,6 +154,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
                     if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
                         result.Fail(source, entry.FullName, new IOException("Skipped symbolic link. Pruning disabled for this source."));
+                        progress?.Invoke(new(Phase, ++files, null, ProgressUnit.Files));
                         continue;
                     }
                     if (entry is DirectoryInfo child)
@@ -159,15 +166,17 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
                         string name = Relative(root, entry.FullName);
                         previous.Remove(name, out Document? doc);
                         Import(collection, source, name, entry.FullName, doc, result, dryRun);
-                        progress?.Invoke(result);
+                        progress?.Invoke(new(Phase, ++files, null, ProgressUnit.Files));
                     }
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 result.Fail(source, directory.FullName, e);
+                progress?.Invoke(new(Phase, ++files, null, ProgressUnit.Files));
             }
         }
+        progress?.Invoke(new(Phase, files, files, ProgressUnit.Files));
         bool complete = failures == result.Failed;
         if (!dryRun)
         {
@@ -179,6 +188,9 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
             return;
         }
 
+        string reconcile = prune && !dryRun ? "Pruning missing files" : "Reconciling files";
+        long checkedFiles = 0;
+        progress?.Invoke(new(reconcile, checkedFiles, previous.Count, ProgressUnit.Files));
         result.Missing += previous.Count;
         // The filesystem can change even while the database writer is locked.
         // Never widen an approved deletion set during the final scan.
@@ -199,7 +211,16 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
                 }
                 result.Removed++;
             }
+            progress?.Invoke(new(reconcile, ++checkedFiles, previous.Count, ProgressUnit.Files));
         }
+    }
+
+    private void ImportSingle(Collection collection, Source source, string name, string file, Document? old, Changes result)
+    {
+        const string Phase = "Reading and extracting file";
+        progress?.Invoke(new(Phase, 0, 1, ProgressUnit.Files));
+        Import(collection, source, name, file, old, result, false);
+        progress?.Invoke(new(Phase, 1, 1, ProgressUnit.Files));
     }
 
     private void Import(Collection collection, Source source, string name, string file, Document? old, Changes result, bool dryRun)

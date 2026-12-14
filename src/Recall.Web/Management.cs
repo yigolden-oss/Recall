@@ -1,4 +1,8 @@
+using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+
+using Microsoft.JSInterop;
 
 using Recall.Web.Contracts;
 
@@ -11,12 +15,13 @@ internal sealed record Prompt(string Title, string Description, string Confirm, 
 internal sealed partial class WorkspaceState
 {
     private Prompt? _pending;
-    private bool _polling;
+    private CancellationTokenSource? _observer;
+    private bool _disposed;
     public Prompt? Dialog { get; private set; }
     public OperationView? Operation { get; private set; }
     public bool StatusUnavailable { get; private set; }
     public bool Submitting { get; private set; }
-    public bool Busy => Submitting || Operation?.Status == "running" || api.Offline;
+    public bool Busy => Submitting || Connecting || Refreshing || Operation?.Status == "running" || api.Offline;
     public int DataVersion { get; private set; }
 
     public async Task AskAsync(Prompt prompt)
@@ -71,7 +76,7 @@ internal sealed partial class WorkspaceState
             Dialog = null;
             Error = null;
             await js.InvokeVoidAsync("recall.focus", (object?)null);
-            _ = PollAsync();
+            Observe(Operation.Id);
         }
         catch (RequestFailed e) when (e.Code is "offline" or "unauthorized")
         {
@@ -85,51 +90,87 @@ internal sealed partial class WorkspaceState
         }
     }
 
-    private async Task PollAsync()
+    public void Dispose()
     {
-        if (_polling)
+        _disposed = true;
+        _observer?.Cancel();
+    }
+
+    private void Observe(string id)
+    {
+        if (_disposed)
         {
             return;
         }
-
-        _polling = true;
+        _observer?.Cancel();
+        _observer = new();
         StatusUnavailable = false;
+        _ = ObserveAsync(id, _observer);
+    }
+
+    private async Task ObserveAsync(string id, CancellationTokenSource observer)
+    {
+        CancellationToken cancellation = observer.Token;
         try
         {
-            while (Operation is { Status: "running" } op)
+            int attempts = 0;
+            while (Operation is { Status: "running" } current && current.Id == id)
             {
-                await Task.Delay(op.ElapsedMs < 1000 ? 180 : 600);
-                Operation = await api.Get($"operations/{op.Id}", Ui.Json.OperationView);
-                if (Operation.Status == "running")
+                if (attempts < 3)
                 {
-                    Notify();
+                    if (attempts > 0)
+                    {
+                        await Task.Delay(250 * attempts, cancellation);
+                    }
+                    attempts++;
+                    OperationView? terminal = await StreamAsync(id, cancellation);
+                    if (terminal != null)
+                    {
+                        await FinishAsync(terminal, cancellation);
+                        return;
+                    }
+                }
+                else
+                {
+                    await Task.Delay(current.ElapsedMs < 1000 ? 180 : 600, cancellation);
+                }
+
+                // A missing stream may just be an older server. Only status can expire a job.
+                cancellation.ThrowIfCancellationRequested();
+                OperationView view = await api.Get($"operations/{Uri.EscapeDataString(id)}", Ui.Json.OperationView, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (!ApiClient.Valid(view, id))
+                {
+                    throw new RequestFailed("response", "Unexpected operation status.");
+                }
+                if (view.ElapsedMs < Operation.ElapsedMs)
+                {
                     continue;
                 }
-                Prompt? command = _pending;
-                _pending = null;
-                if (Operation.Error == null)
+                if (view.Status != "running")
                 {
-                    command?.Completed?.Invoke(Operation);
+                    await FinishAsync(view, cancellation);
+                    return;
                 }
-                OperationView finished = Operation;
-                DataVersion++;
-                await ReloadAsync(finished);
-                if (finished.Error == null && finished.Changes == null && Operation == finished)
-                {
-                    Operation = null;
-                    Toast(command?.Success ?? "Operation complete");
-                }
+                UpdateProgress(view);
             }
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (RequestFailed e)
         {
-            if (e.Code == "not_found")
+            if (cancellation.IsCancellationRequested || Operation?.Id != id)
+            {
+                return;
+            }
+            if (e.Status == HttpStatusCode.NotFound)
             {
                 _pending = null;
                 Operation = null;
-                DataVersion++;
-                await Refresh();
-                Report("Operation history expired. Review the refreshed workspace before trying again.");
+                await RefreshWorkspace();
+                if (!cancellation.IsCancellationRequested)
+                {
+                    Report("Operation history expired. Review the refreshed workspace before trying again.");
+                }
             }
             else
             {
@@ -139,8 +180,68 @@ internal sealed partial class WorkspaceState
         }
         finally
         {
-            _polling = false;
+            if (_observer == observer)
+            {
+                _observer = null;
+                Notify();
+            }
+            observer.Dispose();
+        }
+    }
+
+    private async Task<OperationView?> StreamAsync(string id, CancellationToken cancellation)
+    {
+        try
+        {
+            await foreach (OperationView view in api.WatchOperationAsync(id, cancellation))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (view.ElapsedMs < Operation?.ElapsedMs)
+                {
+                    continue;
+                }
+                if (view.Status != "running")
+                {
+                    return view;
+                }
+                UpdateProgress(view);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or
+            JsonException or OperationCanceledException or JSException)
+        {
+            cancellation.ThrowIfCancellationRequested();
+        }
+        return null;
+    }
+
+    private void UpdateProgress(OperationView view)
+    {
+        if (Operation is { Status: "running" } current && current.Id == view.Id && view.ElapsedMs >= current.ElapsedMs)
+        {
+            Operation = view;
             Notify();
+        }
+    }
+
+    private async Task FinishAsync(OperationView finished, CancellationToken cancellation)
+    {
+        if (cancellation.IsCancellationRequested || Operation?.Id != finished.Id || Operation.Status != "running")
+        {
+            return;
+        }
+        Operation = finished;
+        Prompt? command = _pending;
+        _pending = null;
+        if (finished.Error == null)
+        {
+            command?.Completed?.Invoke(finished);
+        }
+        await ReloadAsync(finished);
+        if (!cancellation.IsCancellationRequested && finished.Error == null && finished.Changes == null && Operation == finished)
+        {
+            Operation = null;
+            Toast(command?.Success ?? "Operation complete");
         }
     }
 

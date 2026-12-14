@@ -19,7 +19,9 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
     private readonly Dictionary<string, (long Size, DateTime Modified, string Hash)> _digests = [];
     private OnnxEncoder? _current;
 
-    private string Digest(string path)
+    private string Digest(string path) => Digest(path, null);
+
+    private string Digest(string path, ByteProgress? verification)
     {
         var file = new FileInfo(path);
         if (_digests.TryGetValue(path, out (long Size, DateTime Modified, string Hash) entry) && entry.Size == file.Length && entry.Modified == file.LastWriteTimeUtc)
@@ -28,7 +30,23 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
         }
 
         using FileStream stream = File.OpenRead(path);
-        string hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+        string hash;
+        if (verification == null)
+        {
+            hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+        }
+        else
+        {
+            using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = stream.Read(buffer)) > 0)
+            {
+                digest.AppendData(buffer, 0, count);
+                verification.Advance(count);
+            }
+            hash = Convert.ToHexStringLower(digest.GetHashAndReset());
+        }
         _digests[path] = (file.Length, file.LastWriteTimeUtc, hash);
         return hash;
     }

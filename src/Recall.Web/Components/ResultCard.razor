@@ -28,6 +28,7 @@
             <p class="muted">This is the only passage in the document.</p>
         }
     }
+    @if (busy) { <span role="status">Loading context… <Elapsed /></span> }
     @if (message != null) { <p class="alert">@message</p> }
     <div class="result-actions">
         <button @onclick="Expand" disabled="@(busy || message != null)" aria-expanded="@(Context != null ? "true" : "false")">

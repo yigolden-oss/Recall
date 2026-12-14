@@ -9,6 +9,8 @@ Run `recall` on the machine holding the user's data. Use the installed executabl
 
 Keep the user's account and existing environment. An explicit `RECALL_HOME` must be an absolute local directory. If expected collections are missing, check the account and home before creating anything. Pass paths, names and queries as separate arguments, quoting them in shell commands.
 
+Use `--json` for commands that return data. For plain output or commands that are silent on success, use `--progress never`, especially in a pseudo-terminal. Automatic detection can treat an agent as an interactive user. Redirecting any standard stream or using `--json` suppresses progress even with `--progress always`. Read the exit status and diagnostics before reporting success.
+
 ## Answer from stored documents
 
 Use these examples with the actual collection name and query. For an unknown collection, start with the first command and use the returned `name`. Run one search per relevant collection.
@@ -46,7 +48,9 @@ Supported files are Markdown (.md, .markdown), text (.txt) and PDFs with extract
 
 The default source name is the basename. Reusing it targets the same source. If multiple folders exist, specify `--source` for sync. If an update is ambiguous, verify the target and use `--document-id <id>`.
 
-Check exit status and stderr as well as JSON. Imports and syncs can partially succeed. Report failures and inspect revisions before retrying. If the writer is busy, let it finish and check state again.
+Check exit status and stderr as well as JSON. Imports and syncs can partially succeed. Report failures and inspect revisions before retrying. If indexing fails, saved changes can remain in the workspace. Check `collection info` before repeating a change. Even a small write can recover pending work or rebuild a missing index across all collections. A dry run leaves pending work alone.
+
+If the writer is busy, let it finish and check state again. In the web workspace, **Reconnect** observes the accepted operation without resubmitting it. After lost history, inspect the refreshed workspace before deciding whether a new write is needed.
 
 ## Transfer data
 

@@ -1,12 +1,13 @@
 namespace Recall.Core;
 
-public sealed class Indexing(IStore store, IIndex index, IModels? models = null, Action<int, int>? progress = null)
+public sealed class Indexing(IStore store, IIndex index, IModels? models = null, Action<OperationProgress>? progress = null)
 {
     private IEncoder? Encoder(Profile? profile) => profile == null ? null :
         (models ?? throw new InvalidOperationException("Missing local model provider.")).Resolve(profile);
 
     public void Drain()
     {
+        progress?.Invoke(new("Checking shared index"));
         IndexState state = store.State();
         // A lost generation can have no pending operations. An empty new
         // database, on the other hand, needs no index until its first import.
@@ -22,41 +23,61 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null,
         {
             return;
         }
+        progress?.Invoke(new("Preparing index updates"));
         Operation[] pending = store.Pending();
         // Earlier operations for the same ID are superseded by its current SQLite revision.
         Operation[] latest = [.. pending.Reverse().DistinctBy(op => op.DocumentId).Reverse()];
-        IEncoder? encoder = latest.All(op => op.Delete) ? null : Encoder(state.Profile);
+        Profile? profile = latest.All(op => op.Delete) ? null : state.Profile;
+        if (profile != null)
+        {
+            progress?.Invoke(new("Loading model"));
+        }
+        IEncoder? encoder = Encoder(profile);
+        string phase = encoder == null ? "Updating index" : "Embedding and updating index";
         // Bound memory even when importing a second large folder. Keep the queue
         // intact until every batch commits and total coverage has been verified.
-        int completed = 0;
-        progress?.Invoke(0, latest.Length);
+        long completed = 0;
+        progress?.Invoke(new(phase, 0, latest.Length, ProgressUnit.Documents));
         foreach (Operation[] batch in latest.Chunk(128))
         {
             IEnumerable<Replacement> changes = batch.Select(op => new Replacement(op.DocumentId, op.Delete ? [] : store.Records(op.DocumentId)));
             int? expected = batch[^1] == latest[^1] ? store.ChunkCount() : null;
             index.Commit(state.Generation, Embed(changes, encoder), false, expected);
             completed += batch.Length;
-            progress?.Invoke(completed, latest.Length);
+            progress?.Invoke(new(phase, completed, latest.Length, ProgressUnit.Documents));
         }
+        progress?.Invoke(new("Finalizing index"));
         store.Acknowledge(pending[^1].Sequence);
     }
 
     public void Rebuild(Profile? activate = null)
     {
         Profile? profile = activate ?? store.State().Profile;
+        if (profile != null)
+        {
+            progress?.Invoke(new(activate == null ? "Loading model" : "Validating model activation"));
+        }
         IEncoder? encoder = Encoder(profile);
+        if (activate != null)
+        {
+            // Check the actual graph even on an empty database.
+            encoder!.Query("Recall activation check");
+        }
+        progress?.Invoke(new("Preparing rebuild for all collections"));
         Document[] docs = store.Documents([.. store.Collections().Select(c => c.Id)]);
         bool stage = activate != null;
         if (stage)
         {
-            // Check the actual graph even on an empty database.
-            encoder!.Query("Recall activation check");
+            const string Rechunk = "Rechunking all collections";
+            long completed = 0;
+            progress?.Invoke(new(Rechunk, completed, docs.Length, ProgressUnit.Documents));
             store.BeginStage();
             foreach (Document document in docs)
             {
                 Stored stored = store.Load(document.DocumentId);
                 string version = Ingestion.Processing(document.Processing.Split(':')[0], encoder);
                 store.Stage(document with { Processing = version }, Chunk.Create(document, stored.Content, encoder));
+                progress?.Invoke(new(Rechunk, ++completed, docs.Length, ProgressUnit.Documents));
             }
         }
         IEnumerable<Replacement> changes = docs.Select(d => new Replacement(d.DocumentId, stage
@@ -64,14 +85,16 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null,
         string generation = Id.New("generation");
         try
         {
-            IEnumerable<Replacement> prepared = Embed(changes, encoder);
-            index.Commit(generation, progress == null ? prepared : Track(prepared, docs.Length, progress), true,
-                stage ? store.StagedCount() : store.ChunkCount());
+            progress?.Invoke(new("Rebuilding index for all collections"));
+            int chunks = stage ? store.StagedCount() : store.ChunkCount();
+            IEnumerable<Replacement> prepared = encoder == null ? changes : Batches(changes, encoder, progress, chunks);
+            index.Commit(generation, progress == null ? prepared : Track(prepared, docs.Length, encoder == null, progress), true, chunks);
             if (profile != null && Encoder(profile)?.Profile != profile)
             {
                 throw new InvalidOperationException("The embedding profile changed during indexing.");
             }
 
+            progress?.Invoke(new("Publishing shared index"));
             store.Publish(generation, activate);
         }
         finally
@@ -80,15 +103,24 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null,
         }
     }
 
-    private static IEnumerable<Replacement> Track(IEnumerable<Replacement> stream, int total, Action<int, int> report)
+    private static IEnumerable<Replacement> Track(IEnumerable<Replacement> stream, int total, bool documents, Action<OperationProgress> report)
     {
-        int completed = 0;
-        report(0, total);
+        const string Phase = "Rebuilding index for all collections";
+        long completed = 0;
+        if (documents)
+        {
+            report(new(Phase, 0, total, ProgressUnit.Documents));
+        }
         foreach (Replacement item in stream)
         {
             yield return item;
-            report(++completed, total);
+            if (documents)
+            {
+                report(new(Phase, ++completed, total, ProgressUnit.Documents));
+            }
         }
+        // Commit, merges and coverage verification still run after enumeration.
+        report(new("Finalizing index"));
     }
 
     private static IEnumerable<Replacement> Embed(IEnumerable<Replacement> changes, IEncoder? encoder)
@@ -101,8 +133,12 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null,
         return Batches(changes, encoder);
     }
 
-    private static IEnumerable<Replacement> Batches(IEnumerable<Replacement> changes, IEncoder encoder)
+    private static IEnumerable<Replacement> Batches(IEnumerable<Replacement> changes, IEncoder encoder,
+        Action<OperationProgress>? report = null, int total = 0)
     {
+        const string Phase = "Embedding all collections";
+        long completed = 0;
+        report?.Invoke(new(Phase, 0, total, ProgressUnit.Chunks));
         const int BatchSize = 8;
         // Accumulate short files as well as chunks from a single long document.
         foreach (Replacement[] group in changes.Chunk(BatchSize))
@@ -121,6 +157,8 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null,
                     (Replacement? owner, int ordinal, Passage _) = batch[i];
                     owner.Records[ordinal] = owner.Records[ordinal] with { Vector = vectors[i] };
                 }
+                completed += batch.Length;
+                report?.Invoke(new(Phase, completed, total, ProgressUnit.Chunks));
             }
             foreach (Replacement? change in group)
             {

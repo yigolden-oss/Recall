@@ -1,9 +1,10 @@
 using System.CommandLine;
-using System.Text.Json;
+using System.CommandLine.Parsing;
 using System.Text.Json.Serialization;
 
 using Recall.Core;
 using Recall.Embeddings;
+using Recall.Progress;
 using Recall.Search;
 using Recall.Sqlite;
 
@@ -13,9 +14,43 @@ internal static partial class Program
 {
     private static readonly Option<bool> Json = new("--json") { Description = "Print machine-readable JSON", Recursive = true };
 
+    private static readonly Option<string[]> ProgressMode = new("--progress")
+    {
+        Description = "Show temporary progress on stdout after one second. Auto skips CI. Always can override CI. All modes stay silent with --json or any redirected stream.",
+        Arity = ArgumentArity.OneOrMore,
+        AllowMultipleArgumentsPerToken = false,
+        HelpName = "auto|always|never",
+        Validators =
+        {
+            // AcceptOnlyFromAmong skips recognized switches consumed as a value.
+            result =>
+            {
+                if (result.Tokens.Count < result.IdentifierTokenCount)
+                {
+                    result.AddError("Supply a value after each --progress.");
+                }
+                foreach (Token token in result.Tokens)
+                {
+                    if (token.Value is not ("auto" or "always" or "never"))
+                    {
+                        result.AddError($"Invalid --progress value '{token.Value}'. Use auto, always or never.");
+                    }
+                }
+            }
+        },
+        DefaultValueFactory = _ => ["auto"],
+        Recursive = true
+    };
+
+    private static CommandProgress StartProgress(ParseResult p)
+    {
+        string[] modes = p.GetRequiredValue(ProgressMode);
+        return new(modes.Contains("never") ? "never" : modes[^1], p.GetValue(Json));
+    }
+
     public static async Task<int> Main(string[] args)
     {
-        var root = new RootCommand("Recall — local document search and MCP server") { Json, CollectionCommands() };
+        var root = new RootCommand("Recall — local document search and MCP server") { Json, ProgressMode, CollectionCommands() };
         AddDocuments(root);
         AddSearch(root);
         root.Add(ModelCommands());
@@ -36,104 +71,137 @@ internal static partial class Program
         var group = new Command("collection", "Manage collections");
         var name = new Argument<string>("name");
         var create = new Command("create", "Create a collection") { name };
-        create.SetAction(p => Run(true, store =>
+        create.SetAction(p => Run(p, true, (store, _, progress) =>
         {
-            Print(p, store.CreateCollection(p.GetRequiredValue(name)));
-            return 0;
+            progress.Report?.Invoke(new("Creating collection"));
+            Collection item = store.CreateCollection(p.GetRequiredValue(name));
+            return new(output => Print(output, p, item));
         }));
         var list = new Command("list", "List collections and indexing status");
-        list.SetAction(p => Run(false, store =>
+        list.SetAction(p => Run(p, false, (store, _, progress) =>
         {
+            progress.Report?.Invoke(new("Listing collections"));
             Collection[] items = new Retrieval(store, new Corpus(store.Home)).Collections();
-            if (p.GetValue(Json))
+            return new(output =>
             {
-                WriteJson(items);
-            }
-            else
-            {
-                foreach (Collection item in items)
+                if (p.GetValue(Json))
                 {
-                    Print(p, item);
+                    output.WriteJson(items);
                 }
-            }
-
-            return 0;
+                else
+                {
+                    foreach (Collection item in items)
+                    {
+                        Print(output, p, item);
+                    }
+                }
+            });
         }));
         var info = new Command("info", "Show collection and sources") { name };
-        info.SetAction(p => Run(false, store =>
+        info.SetAction(p => Run(p, false, (store, _, progress) =>
         {
-            Print(p, new Retrieval(store, new Corpus(store.Home)).Collections().Require(p.GetRequiredValue(name)));
-            return 0;
+            progress.Report?.Invoke(new("Reading collection"));
+            Collection item = new Retrieval(store, new Corpus(store.Home)).Collections().Require(p.GetRequiredValue(name));
+            return new(output => Print(output, p, item));
         }));
         var yes = new Option<bool>("--yes", "-y") { Description = "Confirm removal without prompting" };
         var remove = new Command("remove", "Delete stored documents and their collection, leaving sources intact") { name, yes };
-        remove.SetAction(p => Run(true, store =>
+        remove.SetAction(p => Run(p, true, (store, _, progress) =>
         {
             Collection collection = store.Require(p.GetRequiredValue(name));
             if (!p.GetValue(yes))
             {
-                Console.Error.Write($"Remove '{collection.Name}' and {collection.Documents} stored documents? [y/N] ");
-                if (Console.ReadLine()?.Trim().ToLowerInvariant() is not ("y" or "yes"))
+                progress.Confirm(() =>
                 {
-                    throw new OperationCanceledException("Removal cancelled.");
-                }
+                    using var prompt = new CommandOutput();
+                    prompt.Error.Write($"Remove '{collection.Name}' and {collection.Documents} stored documents? [y/N] ");
+                    if (prompt.ReadLine()?.Trim().ToLowerInvariant() is not ("y" or "yes"))
+                    {
+                        throw new OperationCanceledException("Removal cancelled.");
+                    }
+                });
             }
+            progress.Report?.Invoke(new("Removing collection"));
             store.Remove(collection);
-            return 0;
+            return default;
         }));
         group.Add(create);
         group.Add(list);
         group.Add(info);
         group.Add(remove);
-        var reindex = new Command("reindex", "Rebuild the shared index from stored documents") { name };
-        reindex.SetAction(p => Run(true, (store, models) =>
+        var reindex = new Command("reindex", "Rebuild the shared index from stored documents across all collections") { name };
+        reindex.SetAction(p => Run(p, true, (store, models, progress) =>
         {
             store.Require(p.GetRequiredValue(name));
-            new Indexing(store, new Corpus(store.Home), models).Rebuild();
-            return 0;
+            new Indexing(store, new Corpus(store.Home), models, progress.Report).Rebuild();
+            return default;
         }));
         group.Add(reindex);
         AddArchives(group, true);
         return group;
     }
 
-    private static int Run(bool write, Func<Store, int> action) => Run(write, (store, _) => action(store));
+    private readonly record struct Result(Action<CommandOutput>? Print, int Status = 0);
 
-    private static int Run(bool write, Func<Store, Models, int> action, bool dryRun = false)
+    private static int Run(ParseResult p, bool write, Func<Store, Models, CommandProgress, Result> action, bool dryRun = false)
     {
+        using var output = new CommandOutput();
         try
         {
-            var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
-            using IDisposable? writer = write ? home.LockWriter() : null;
-            using FileStream? guard = dryRun && File.Exists(home.Database)
-                ? Workspace.OpenLock(Path.Combine(home.Home, "writer.lock"), false, false) : null;
-            using var models = new Models(home);
-            using var store = new Store(home, write, write ? models.Initial : null, snapshot: dryRun);
-            int status = action(store, models);
-            if (write)
+            Result result;
+            Exception? indexingError = null;
+            using (CommandProgress progress = StartProgress(p))
             {
-                new Indexing(store, new Corpus(home), models).Drain();
+                var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
+                using IDisposable? writer = write ? home.LockWriter() : null;
+                using FileStream? guard = dryRun && File.Exists(home.Database)
+                    ? Workspace.OpenLock(Path.Combine(home.Home, "writer.lock"), false, false) : null;
+                using var models = new Models(home);
+                using var store = new Store(home, write, write ? models.Initial : null, snapshot: dryRun);
+                result = action(store, models, progress);
+                if (write)
+                {
+                    try
+                    {
+                        Drain(store, models, progress.Report);
+                    }
+                    catch (Exception error)
+                    {
+                        indexingError = error;
+                    }
+                }
             }
 
-            if (write && store.State().Pending != 0)
+            // Preserve partial imports and their diagnostics even when the index failed.
+            result.Print?.Invoke(output);
+            if (indexingError != null)
             {
-                Console.Error.WriteLine("Indexing incomplete.");
+                output.Error.WriteLine($"recall: Indexing failed. Saved changes remain in the workspace. {indexingError.Message}");
                 return 1;
             }
-            return status;
+            return result.Status;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"recall: {e.Message}");
+            output.Error.WriteLine($"recall: {e.Message}");
             return 1;
         }
     }
 
-    private static void Print(ParseResult p, Collection item)
+    internal static void Drain(Store store, Models models, Action<OperationProgress>? progress)
+    {
+        new Indexing(store, new Corpus(store.Home), models, progress).Drain();
+        if (store.State().Pending != 0)
+        {
+            throw new InvalidOperationException("Indexing incomplete.");
+        }
+    }
+
+    private static void Print(CommandOutput output, ParseResult p, Collection item)
     {
         if (p.GetValue(Json))
         {
-            WriteJson(item);
+            output.WriteJson(item);
         }
         else
         {
@@ -143,15 +211,13 @@ internal static partial class Program
                 "pending" => $"{item.Pending} pending",
                 _ => "indexed"
             };
-            Console.WriteLine($"{item.Name}\t{item.Id}\t{item.Documents} documents\t{status}");
+            output.Out.WriteLine($"{item.Name}\t{item.Id}\t{item.Documents} documents\t{status}");
             foreach (Source source in item.Sources)
             {
-                Console.WriteLine($"  {source.Id}\t{source.Name}\t{(source.Folder ? "folder" : "file")}\t{source.ScanStatus}");
+                output.Out.WriteLine($"  {source.Id}\t{source.Name}\t{(source.Folder ? "folder" : "file")}\t{source.ScanStatus}");
             }
         }
     }
-
-    private static void WriteJson<T>(T value) => Console.WriteLine(JsonSerializer.Serialize(value, typeof(T), Output.Default));
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

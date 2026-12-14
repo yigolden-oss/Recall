@@ -20,6 +20,19 @@ recall sync engineering "$PWD/manuals"
 
 By default, data lives under the user's local application data directory in `Recall`, typically `~/.local/share/Recall` on Linux. Set `RECALL_HOME` to an **absolute local directory** to change it. Use the same account and home for the CLI, web server and MCP host. The database and indexes contain document text. Keep this directory private.
 
+## Command progress and scripts
+
+After one second, an interactive command can show a temporary line on stdout with the current phase and elapsed time. A percentage covers just that phase. A full bar can be followed by index finalization and publication. The line clears before results, diagnostics or prompts. Diagnostics and confirmation prompts stay on stderr.
+
+| Condition, in priority order | CLI progress |
+| --- | --- |
+| `mcp`, `serve`, help or a parse error | Off |
+| `--json`, `--progress never`, or redirected stdin, stdout or stderr | Off, even with `--progress always` |
+| `--progress always` | Enabled when all three streams are terminals, including in CI |
+| `--progress auto` (default) | Requires three terminals, an interactive environment and no CI indication |
+
+Use `--json` for structured results or `--progress never` for plain output in scripts and agents, especially in a pseudo-terminal. For example, `recall --progress never collection reindex engineering` stays silent on success. Progress adds no fields to JSON. Check the exit code even when a result is present. A partial import can save some documents, and indexing can fail after a change is saved.
+
 ## Transfer data between computers
 
 Install the same Recall release on both computers. Copy the resulting `.recall` file privately. It contains extracted document text and may include model weights. Archives are ZIP files with a versioned manifest and SHA-256 checksums. They are unencrypted. Only import archives from a trusted sender. Checksums detect corruption and do not authenticate the sender.
@@ -102,6 +115,8 @@ On Linux, `management.token` in the Recall home must be a private file with mode
 
 On Windows, the default home is `%LOCALAPPDATA%\Recall`. Use a local directory with Windows access controls, such as an NTFS folder. Only your account, SYSTEM and Administrators may own or modify the home or have access to `management.token`. Recall creates the token with access restricted to your account.
 
+After a write is accepted, the browser receives live snapshots at `GET /api/operations/{id}/events`. If streaming stops, it checks `GET /api/operations/{id}`, retries the stream briefly and falls back to polling. Preview and validation show local elapsed time while the request is pending.
+
 The CLI and web workspace share a single writer. If another write is running, let it finish before trying again. After a disconnect, use **Reconnect** to check progress. Operation history lives in memory for up to 30 minutes and keeps the latest 64 operations. After a restart or lost response, check the refreshed collection or model status before repeating a change. The browser never automatically retries a write.
 
 ## Manage documents
@@ -116,7 +131,7 @@ The CLI and web workspace share a single writer. If another write is running, le
 | `recall remove engineering <document-id>` | Remove a stored copy |
 | `recall sync engineering /data/manuals --dry-run --prune` | Preview updates and removals without changing stored data |
 | `recall sync engineering /data/manuals --prune` | Remove missing paths after a complete scan of this source |
-| `recall collection reindex engineering` | Rebuild the shared index from stored text, including the named collection |
+| `recall collection reindex engineering` | Rebuild the shared index from stored text across **all collections** |
 | `recall collection remove engineering` | Confirm deletion of stored data. Pass `--yes` for unattended use |
 
 Recall stores logical source names and source-relative paths. The default name is the file or folder basename. Use `--source` to give a source a distinct name. Reusing the same name targets the same source, even when the local directory changes. Names are unique within a collection and cannot contain slashes, backslashes, colons, control characters or surrounding whitespace.
@@ -134,7 +149,7 @@ Folder scans recurse through Markdown (`.md`, `.markdown`), text (`.txt`) and PD
 
 A rename creates a new path. Missing paths stay searchable until pruned. A failed read preserves the old revision and prevents pruning that source. Nested symbolic links are skipped and prevent pruning that source. Removing a stored document never deletes the source file. A later sync imports it again if present.
 
-If a write is interrupted, the next write retries pending indexing. A missing index is reported by `collection info` and rebuilt on the next write. Search omits stale revisions and reports incomplete indexing. Use `collection reindex` to rebuild from stored text without reconnecting the source folders. A management failure returns a nonzero exit status. Check stderr for the offending paths.
+If a write is interrupted, the next write retries pending indexing even when it only creates a collection. A dry run still reads and processes changed files but leaves the recovery queue untouched. A missing index is reported by `collection info` and rebuilt on the next write. Search omits stale revisions and reports incomplete indexing. Use `collection reindex` to rebuild from stored text without reconnecting the source folders. A management failure returns a nonzero exit status. Check stderr for the offending paths.
 
 ## Local embedding models
 
@@ -237,6 +252,7 @@ dotnet build
 dotnet test
 export RECALL_BIN="$PWD/artifacts/linux-x64/recall"
 python3 tests/integration/cli.py
+python3 tests/integration/progress.py
 python3 tests/integration/archives.py
 python3 tests/integration/mcp.py
 python3 tests/integration/recovery.py
@@ -244,9 +260,9 @@ python3 tests/integration/recovery.py
 
 See the [web design](docs/web-design.md), [implementation record](docs/web-implemention-record.md), [release validation](docs/release-validation.md) and example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the E5 tests. Include `qwen3-embedding-0.6b/int8-v1` under the same directory to run the Qwen inference test.
 
-To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, workspace and collection transfer, live MCP, web API, sync and crash-recovery suites against a temporary read-only installation. With both models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
+To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, pseudo-terminal progress, workspace and collection transfer, live MCP, web API, sync and crash-recovery suites against a temporary read-only installation. With both E5 models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
 
-For end-to-end UI checks, install Playwright and Chromium in your test environment. The application itself uses only the assets shipped in the archive.
+For end-to-end UI checks, install Playwright and Chromium in your test environment. Set `RECALL_TEST_AXE` to the absolute path of a local `axe.min.js` to include the [accessibility checks](tests/integration/accessibility.py) with `--browser`. The application itself uses only the assets shipped in the archive.
 
 ```sh
 python3 -m pip install playwright

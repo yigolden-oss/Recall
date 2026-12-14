@@ -25,6 +25,10 @@
         {
             <div class="alert" role="alert">@error</div>
         }
+        @if (State.Submitting)
+        {
+            <div class="row" role="status">Checking request… <Elapsed /></div>
+        }
         <div class="actions">
             <button class="button" id="prompt-cancel" @onclick="State.CancelAsync" disabled="@State.Submitting">Cancel</button>
             <button class="button @(Command.Danger ? "destructive" : "primary")" @onclick="Submit" disabled="@Disabled">

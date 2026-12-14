@@ -1,3 +1,4 @@
+using Recall.Core;
 using Recall.Embeddings;
 
 namespace Recall;
@@ -20,21 +21,27 @@ internal static class Download
             ["qwen3-embedding-0.6b@int8-v1"] = new(QwenUrl, "onnx/model_int8.onnx", 613527539 + 11423705, "qwen3-int8-v1.json", "QWEN-LICENSE")
         };
 
-    public static Package Install(Models models, string key)
+    public static Package Install(Models models, string key, Action<OperationProgress>? progress = null)
+    {
+        using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        return Install(models, key, progress, client);
+    }
+
+    internal static Package Install(Models models, string key, Action<OperationProgress>? progress, HttpClient client)
     {
         if (!Catalog.TryGetValue(key, out Entry? entry))
         {
             throw new ArgumentException($"Catalog revisions: {string.Join(", ", Catalog.Keys)}.");
         }
+        var transfer = new ByteProgress("Downloading model", entry.Bytes, progress);
         return models.Stage(stage =>
         {
             CopyResource(entry.ManifestFile, Path.Combine(stage, "manifest.json"));
             CopyResource(entry.License, Path.Combine(stage, "LICENSE"));
             var manifest = Manifest.Read(stage);
-            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-            Fetch(client, entry.BaseUrl + entry.Graph, Path.Combine(stage, manifest.Graph));
-            Fetch(client, entry.BaseUrl + "tokenizer.json", Path.Combine(stage, manifest.Tokenizer));
-        });
+            Fetch(client, entry.BaseUrl + entry.Graph, Path.Combine(stage, manifest.Graph), transfer);
+            Fetch(client, entry.BaseUrl + "tokenizer.json", Path.Combine(stage, manifest.Tokenizer), transfer);
+        }, progress);
     }
 
     private static void CopyResource(string name, string path)
@@ -45,14 +52,13 @@ internal static class Download
         resource.CopyTo(output);
     }
 
-    private static void Fetch(HttpClient client, string url, string destination)
+    private static void Fetch(HttpClient client, string url, string destination, ByteProgress transfer)
     {
-        Console.Error.WriteLine($"Downloading {url}…");
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         using HttpResponseMessage response = client.Send(request, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
         using Stream input = response.Content.ReadAsStream();
         using FileStream output = File.Create(destination);
-        input.CopyTo(output);
+        transfer.Copy(input, output);
     }
 }

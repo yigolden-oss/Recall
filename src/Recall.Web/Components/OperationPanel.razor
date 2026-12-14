@@ -4,7 +4,7 @@
         <div class="row">
             @if (op.Status == "running")
             {
-                <FluentProgressRing Width="20px" />
+                <FluentProgressRing Width="20px" aria-hidden="true" />
             }
             else
             {
@@ -13,22 +13,27 @@
             <div class="row-text">
                 <strong role="status">@(op.Error?.Message ?? (op.Status == "running" ? op.Phase : Outcome(op)))</strong>
                 <span title="@op.Target" class="truncate">@op.Target</span>
-                @if (op.Status == "running" && op.Processed is int done)
+                @if (op.Error != null && op.Changes != null)
                 {
-                    @if (op.Total is int total)
-                    {
-                        <span class="progress">
-                            <progress value="@done" max="@total" aria-label="Indexing progress"></progress>
-                            @done.ToString("N0") of @Count(total, "document")
-                        </span>
-                    }
-                    else
-                    {
-                        <span class="progress">@Count(done, "file") checked</span>
-                    }
+                    <span>@Outcome(op)</span>
+                }
+                @if (op.Status == "running" && op.Processed is long done)
+                {
+                    <span class="progress">
+                        @if (op.Total is long total && total > 0 && done <= total)
+                        {
+                            string count = $"{Amount(done, op.Unit == "bytes" ? op.Unit : null)} of {Amount(total, op.Unit)}";
+                            <progress value="@done" max="@total" aria-label="@op.Phase" aria-valuetext="@count"></progress>
+                            <span>@count</span>
+                        }
+                        else
+                        {
+                            <span>@Amount(done, op.Unit)</span>
+                        }
+                    </span>
                 }
             </div>
-            <span>@($"{op.ElapsedMs / 1000d:0.0} s")</span>
+            <Elapsed @key="op.Id" ElapsedMs="op.ElapsedMs" Running="@(op.Status == "running")" />
             @if (op.Status != "running")
             {
                 <button aria-label="Dismiss operation" class="icon" @onclick="State.DismissOperation"><Glyph Value="@(new I.Dismiss())" Size="16px" /></button>
@@ -48,11 +53,23 @@
 }
 
 @code {
+    static string Amount(long count, string? unit) => unit switch
+    {
+        "bytes" when count >= 1073741824 => $"{count / 1073741824d:N1} GiB",
+        "bytes" when count >= 1048576 => $"{count / 1048576d:N1} MiB",
+        "bytes" when count >= 1024 => $"{count / 1024d:N1} KiB",
+        null => count.ToString("N0"),
+        _ => $"{count:N0} {(count == 1 ? unit.TrimEnd('s') : unit)}"
+    };
+
     static string Outcome(OperationView op)
     {
         if (op.Changes is not { } c) return op.Phase;
         if (op.Revision != null && c.Failed == 0)
             return $"{(c.Unchanged > 0 ? "Unchanged" : "Stored")} · rev {op.Revision}";
-        return $"{c.Added} added · {c.Updated} updated · {c.Unchanged} unchanged · {c.Missing} missing · {c.Removed} removed · {c.Failed} failed";
+        (int Number, string Label)[] counts = [(c.Added, "added"), (c.Updated, "updated"), (c.Unchanged, "unchanged"),
+            (c.Missing, "missing"), (c.Removed, "removed"), (c.Failed, "failed")];
+        string summary = string.Join(" · ", counts.Where(item => item.Number > 0).Select(item => $"{item.Number:N0} {item.Label}"));
+        return summary.Length == 0 ? "No files processed" : summary;
     }
 }

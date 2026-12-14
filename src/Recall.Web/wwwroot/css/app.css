@@ -91,6 +91,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 12px -12px; }
 .muted { color: var(--muted); }
 .row, .actions, .badge, .inline-link, .check { display: flex; align-items: center; gap: 8px; }
 .actions { flex-wrap: wrap; justify-content: flex-end; }
+.elapsed { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .row-text { flex: 1; min-width: 0; }
 .truncate { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .inline-link { display: inline-flex; color: var(--accent); font-weight: 560; }

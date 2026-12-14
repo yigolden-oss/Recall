@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Threading.Channels;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
 
 using Recall.Core;
 using Recall.Embeddings;
@@ -17,36 +21,37 @@ internal sealed class WriteContext(Store store, Models models, Action<Func<Opera
     public Store Store => store;
     public Models Models => models;
     private long _nextReport;
-    public Indexing Index => new(store, new Corpus(store.Home), models, ReportIndex);
-    public Ingestion Ingest => Program.Ingest(store, models, ReportImport);
+    private OperationProgress _previous;
+    public Indexing Index => new(store, new Corpus(store.Home), models, Progress);
+    public Ingestion Ingest => Program.Ingest(store, models, Progress);
 
-    private bool Due()
+    public void Progress(OperationProgress value)
     {
         long now = Environment.TickCount64;
-        if (now < _nextReport)
+        if (now < _nextReport && value.Phase == _previous.Phase && value.Unit == _previous.Unit &&
+            value.Total == _previous.Total && value.Processed != value.Total)
         {
-            return false;
+            return;
         }
         _nextReport = now + 200;
-        return true;
+        _previous = value;
+        Publish(value);
     }
 
-    private void ReportImport(Changes changes)
+    private void Publish(OperationProgress value) => report(x => x with
     {
-        if (Due())
+        Phase = value.Phase,
+        Processed = value.Processed,
+        Total = value.Total,
+        Unit = value.Unit switch
         {
-            int files = changes.Added + changes.Updated + changes.Unchanged + changes.Failed;
-            report(x => x with { Processed = files });
+            ProgressUnit.Files => "files",
+            ProgressUnit.Documents => "documents",
+            ProgressUnit.Chunks => "chunks",
+            ProgressUnit.Bytes => "bytes",
+            _ => null
         }
-    }
-
-    private void ReportIndex(int processed, int total)
-    {
-        if (total > 0 && (processed == 0 || processed == total || Due()))
-        {
-            report(x => x with { Processed = processed, Total = total });
-        }
-    }
+    });
 
     public void Created(string collectionId) => report(x => x with { CollectionId = collectionId });
 
@@ -57,12 +62,11 @@ internal sealed class WriteContext(Store store, Models models, Action<Func<Opera
         return new(changes.Added, changes.Updated, changes.Missing, changes.Removed, changes.Unchanged, changes.Failed, messages);
     }
 
-    public void Imported(Changes changes, Document? document = null) => report(x => x with
+    public void Imported(Changes changes, Document? document = null)
     {
-        Changes = Summary(changes, maxMessages: 100),
-        DocumentId = document?.DocumentId,
-        Revision = document?.Revision
-    });
+        ChangeSummary summary = Summary(changes, maxMessages: 100);
+        report(x => x with { Changes = summary, DocumentId = document?.DocumentId, Revision = document?.Revision });
+    }
 }
 
 // The caller holds the cross-process writer lease from validation until indexing
@@ -74,14 +78,32 @@ internal sealed class Operations(Workspace home)
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private OperationView _value = initial;
         public OperationView Value => _value with { ElapsedMs = _clock.ElapsedMilliseconds };
-        public void Report(Func<OperationView, OperationView> update) => _value = update(_value);
         public DateTimeOffset? Finished { get; private set; }
+        public HashSet<ChannelWriter<OperationView>> Subscribers { get; } = [];
+
+        public void Report(Func<OperationView, OperationView> update)
+        {
+            _value = update(_value);
+            if (Subscribers.Count != 0)
+            {
+                OperationView snapshot = Value;
+                foreach (ChannelWriter<OperationView> subscriber in Subscribers)
+                {
+                    subscriber.TryWrite(snapshot);
+                }
+            }
+        }
 
         public void Finish(ApiError? error)
         {
             _clock.Stop();
             Finished = DateTimeOffset.UtcNow;
-            _value = _value with { Status = error == null ? "completed" : "failed", Error = error };
+            Report(x => x with { Status = error == null ? "completed" : "failed", Error = error });
+            foreach (ChannelWriter<OperationView> subscriber in Subscribers)
+            {
+                subscriber.TryComplete();
+            }
+            Subscribers.Clear();
         }
     }
 
@@ -108,13 +130,92 @@ internal sealed class Operations(Workspace home)
         }
     }
 
+    private Job Find(string id)
+    {
+        Expire();
+        return _jobs.TryGetValue(id, out Job? job) ? job : throw ApiFailure.Missing("Operation");
+    }
+
     public IResult Status(string id)
     {
+        OperationView snapshot;
         lock (_gate)
         {
-            Expire();
-            return _jobs.TryGetValue(id, out Job? job) ? TypedResults.Json(job.Value, ApiJson.Default.OperationView)
-                : throw ApiFailure.Missing("Operation");
+            snapshot = Find(id).Value;
+        }
+        return TypedResults.Json(snapshot, ApiJson.Default.OperationView);
+    }
+
+    public IResult Events(string id, IHostApplicationLifetime lifetime)
+    {
+        // Resolve before the streaming result starts the response headers.
+        Job job;
+        lock (_gate)
+        {
+            job = Find(id);
+        }
+        return TypedResults.ServerSentEvents(SnapshotsAsync(job, lifetime.ApplicationStopping), eventType: "operation");
+    }
+
+    private async IAsyncEnumerable<string> SnapshotsAsync(Job job, CancellationToken stopping,
+        [EnumeratorCancellation] CancellationToken cancellation = default)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, cancellation);
+        var channel = Channel.CreateBounded<OperationView>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.DropOldest,
+            AllowSynchronousContinuations = false
+        });
+        lock (_gate)
+        {
+            channel.Writer.TryWrite(job.Value);
+            if (job.Finished == null)
+            {
+                job.Subscribers.Add(channel.Writer);
+            }
+            else
+            {
+                channel.Writer.TryComplete();
+            }
+        }
+        try
+        {
+            while (!linked.IsCancellationRequested)
+            {
+                OperationView snapshot;
+                using (var silence = CancellationTokenSource.CreateLinkedTokenSource(linked.Token))
+                {
+                    silence.CancelAfter(TimeSpan.FromSeconds(10));
+                    try
+                    {
+                        snapshot = await channel.Reader.ReadAsync(silence.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (linked.IsCancellationRequested)
+                        {
+                            yield break;
+                        }
+                        lock (_gate)
+                        {
+                            snapshot = job.Value;
+                        }
+                    }
+                }
+                yield return JsonSerializer.Serialize(snapshot, ApiJson.Default.OperationView);
+                if (snapshot.Status is "completed" or "failed")
+                {
+                    yield break;
+                }
+            }
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                job.Subscribers.Remove(channel.Writer);
+            }
         }
     }
 
@@ -179,9 +280,22 @@ internal sealed class Operations(Workspace home)
             {
                 var context = new WriteContext(store, models, Report);
                 plan.Apply(context);
-                Report(x => x with { Phase = "Updating index", Processed = null, Total = null });
-                context.Index.Drain();
-                Report(x => x with { IndexStatus = store.State().Pending == 0 ? "ready" : "pending", Phase = "Finished" });
+                try
+                {
+                    context.Index.Drain();
+                    if (store.State().Pending != 0)
+                    {
+                        Report(x => x with { IndexStatus = "pending" });
+                        throw new InvalidOperationException("Indexing incomplete.");
+                    }
+                }
+                catch (Exception e)
+                {
+                    ApiError failure = ApiFailure.Describe(e).Error;
+                    error = failure with { Message = $"Indexing failed. Saved changes remain in the workspace. {failure.Message}" };
+                    return;
+                }
+                Report(x => x with { IndexStatus = "ready", Phase = "Finished", Processed = null, Total = null, Unit = null });
             }
         }
         catch (Exception e)

@@ -1,6 +1,18 @@
 # Linux x64 release validation
 
-See [Web workspace release validation](web-release-validation.md) for the current packages, browser checks, offline traces and retrieval measurements. The original CLI results below provide a baseline from before `recall serve` was added.
+## Progress reporting
+
+Validated on 2026-12-14 with .NET 11.0.100 on Linux x64. See [live web progress](web-release-validation.md#live-operation-progress) for the packages, reproduction commands and browser results. The [CLI design](cli-design.md#progress-and-output) describes the terminal and stream rules.
+
+- A clean build and the Linux NativeAOT publish completed without compiler, trimming or AOT warnings. With no model packages, 27 .NET tests passed and four fixture-dependent tests were skipped. With both local E5 revisions, 30 passed. The optional Qwen3 reference inference test was skipped because its model package was absent.
+- [Renderer tests](../tests/Recall.Tests/RendererTests.cs) used a controlled clock for the first second, stalled phases, frame limits, prompt pauses, phase resets, resizing, large counts and cleanup. A blocked writer did not block progress reports. A failed terminal stopped drawing.
+- [Progress source tests](../tests/Recall.Tests/ProgressTests.cs) covered empty and unchanged scans, changed and failed files, pruning, preview, interrupted commits, missing generations and temporary export rebuilds. An interrupted incremental commit left the count at zero. A full rebuild had already entered finalization when the commit failed. Packing and extracting counted the same uncompressed payload bytes.
+- The nine [process tests](../tests/integration/progress.py) exercised separate pseudo-terminals and pipes, each redirected stream, CI, JSON, repeated options, invalid options, prompts and Ctrl+C. MCP and the web host stayed free of progress frames even with three terminals and `--progress always`. Locks and named pipes held the first file, model inspection, search, export and indexing open. Partial imports printed one summary. Both a failed acknowledgment and a remaining pending entry produced a nonzero exit with the saved data visible. A dry run left the entry intact and a later collection creation recovered it.
+- A controlled HTTP handler counted both catalog files and tested checksum failure and staging cleanup. Local installation verified byte totals and ran inference. The download failure tests used a loopback proxy. No external model download was required.
+
+Formatting verification passed on all changed C# files. Repository-wide verification also reports an existing IDE0008 finding in `src/Recall.Embeddings/OnnxEncoder.cs` at line 133.
+
+The original CLI results below predate `recall serve`.
 
 ## Original CLI release
 

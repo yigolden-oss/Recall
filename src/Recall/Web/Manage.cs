@@ -17,6 +17,7 @@ internal sealed partial class LibraryApi
     private void MapManagement(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/operations/{id}", _writes.Status).AllowAnonymous();
+        app.MapGet("/api/operations/{id}/events", _writes.Events).AllowAnonymous();
         app.MapPost("/api/collections", CreateAsync);
         app.MapDelete(CollectionRoute, Delete);
         app.MapPost(CollectionRoute + "/reindex", Reindex);

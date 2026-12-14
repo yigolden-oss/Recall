@@ -43,7 +43,7 @@ internal sealed class SearchState
     public Dictionary<string, PassageContext> Expanded { get; } = [];
 }
 
-internal sealed partial class WorkspaceState(ApiClient api, NavigationManager nav, Browser js)
+internal sealed partial class WorkspaceState(ApiClient api, NavigationManager nav, Browser js) : IDisposable
 {
     private int _refresh;
     private int _notice;
@@ -59,6 +59,8 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
     public DesignThemeModes Theme { get; private set; }
     public string? Error { get; private set; }
     public string? Notice { get; private set; }
+    public bool Refreshing { get; private set; }
+    public bool Connecting { get; private set; }
     public string Scope => $"collections/{Current?.Id}";
     public string Link(string page) => page == "models" ? "/models" : Current == null ? "/" : $"/{Scope}/{page}";
     public void Navigate(string path, bool replace = false) => nav.NavigateTo(path, replace: replace);
@@ -66,21 +68,37 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
 
     public async Task ConnectAsync()
     {
+        if (Connecting)
+        {
+            return;
+        }
+        Connecting = true;
+        Notify();
         try
         {
             await api.ConnectAsync();
             string? stored = await js.InvokeAsync<string?>("recall.read", "theme");
             Theme = stored switch { "Dark" => DesignThemeModes.Dark, "Light" => DesignThemeModes.Light, _ => DesignThemeModes.System };
             await js.InvokeVoidAsync("recall.theme", Theme.ToString());
-            await RefreshWorkspace();
-            if (Operation?.Status == "running")
+            if (Operation is { Status: "running" } op)
             {
-                _ = PollAsync();
+                Error = null;
+                Observe(op.Id);
+                Notify();
+            }
+            else
+            {
+                await RefreshWorkspace();
             }
         }
         catch (RequestFailed e)
         {
             Report(e.Message);
+        }
+        finally
+        {
+            Connecting = false;
+            Notify();
         }
     }
 
@@ -94,15 +112,17 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
 
     public Task Refresh() => ReloadAsync(null);
 
-    public Task RefreshWorkspace()
-    {
-        DataVersion++;
-        return Refresh();
-    }
+    public Task RefreshWorkspace() => ReloadAsync(null, invalidate: true);
 
-    private async Task ReloadAsync(OperationView? finished)
+    private async Task ReloadAsync(OperationView? finished, bool invalidate = false)
     {
         int update = ++_refresh;
+        Refreshing = true;
+        Notify();
+        if (invalidate || finished != null)
+        {
+            DataVersion++;
+        }
         try
         {
             WorkspaceView library = await api.Get("collections", Ui.Json.WorkspaceView);
@@ -124,6 +144,14 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         catch (RequestFailed e)
         {
             Report(e.Message);
+        }
+        finally
+        {
+            if (update == _refresh)
+            {
+                Refreshing = false;
+                Notify();
+            }
         }
     }
 

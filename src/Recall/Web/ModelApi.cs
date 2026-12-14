@@ -59,7 +59,7 @@ internal sealed partial class LibraryApi
         {
             throw ApiFailure.Missing("Model directory");
         }
-        return _writes.Start(response, _ => new(path, "Validating local package", work => work.Models.Install(path)));
+        return _writes.Start(response, _ => new("Local model", "Validating local package", work => work.Models.Install(path, work.Progress)));
     }
 
     private async Task<IResult> DownloadPackageAsync(HttpRequest request, HttpResponse response)
@@ -73,7 +73,7 @@ internal sealed partial class LibraryApi
         {
             try
             {
-                Download.Install(work.Models, key);
+                Download.Install(work.Models, key, work.Progress);
             }
             catch (Exception e) when (e is HttpRequestException or HttpIOException or TaskCanceledException)
             {
@@ -95,7 +95,7 @@ internal sealed partial class LibraryApi
             {
                 throw new ApiFailure(409, "incompatible", "Install a compatible package before activation.");
             }
-            return new(key, "Rebuilding all collections", work => work.Index.Rebuild(work.Models.Find(key).Profile));
+            return new(key, "Validating model for all collections", work => work.Index.Rebuild(work.Models.Find(key).Profile));
         });
 
     private IResult RemoveModel(HttpResponse response, string key)

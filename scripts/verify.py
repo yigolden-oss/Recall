@@ -106,9 +106,11 @@ def main():
             env["RECALL_TEST_MODELS"] = str(Path(env["RECALL_TEST_MODELS"]).resolve())
         else:
             env.pop("RECALL_TEST_MODELS", None)
-        cases = ["cli", "archives", "mcp", "recovery", "web"]
+        cases = ["cli", "progress", "archives", "mcp", "recovery", "web"]
         if args.browser:
             cases.append("browser")
+            if os.environ.get("RECALL_TEST_AXE"):
+                cases.append("accessibility")
         if full:
             cases += ["models", "distribution", "offline"]
         for test in cases:

@@ -246,29 +246,211 @@ class Browser(BrowserCase):
             expect(page.locator(".picker summary")).to_contain_text("Reports")
             expect(page.locator(".alert")).to_have_count(0)
 
+    def test_live_progress(self):
+        self.check_stream(fallback=False)
+
+    def test_pending_index(self):
+        import sqlite3
+        self.cli("collection", "create", "Library")
+        note = self.cwd / "test.txt"
+        note.write_text("Original")
+        self.cli("add", "Library", note)
+        note.write_text("Saved revision")
+        with sqlite3.connect(self.home / "recall.db") as db:
+            db.execute("CREATE TRIGGER ignore_ack BEFORE DELETE ON pending BEGIN SELECT RAISE(IGNORE); END")
+        db.close()
+        with self.serve():
+            page = self.open()
+            requests = []
+            page.on("request", lambda r: requests.append((r.method, urlsplit(r.url).path)))
+            page.get_by_text("Update from file", exact=True).click()
+            self.confirm(page, "Update from file", note)
+            panel = page.get_by_label("Operation status")
+            expect(panel.get_by_role("status")).to_contain_text("Indexing incomplete")
+            expect(panel).to_contain_text("Stored · rev 2")
+            expect(page.locator(".prose")).to_have_text("Saved revision")
+            expect(panel.get_by_label("Dismiss operation")).to_be_visible()
+            self.assertEqual(1, requests.count(("GET", "/api/collections")))
+            self.assertEqual(1, sum(method == "POST" for method, _ in requests))
+            self.assertEqual(1, self.data("collection", "info", "Library")["pending"])
+
+    def test_stream_fallback(self):
+        self.check_stream(fallback=True)
+
+    def check_stream(self, fallback):
+        import fcntl
+        self.cli("collection", "create", "Library")
+        seed = self.cwd / "seed.txt"
+        seed.write_text("Seed")
+        self.cli("add", "Library", seed)
+        folder = self.cwd / "batch"
+        folder.mkdir()
+        for i in range(2):
+            (folder / f"{i}.txt").write_text("Larkspur")
+        with self.serve():
+            page = self.open()
+            expect(page.locator(".record")).to_have_count(1)
+            requests = []
+            page.on("request", lambda r: requests.append((r.method, urlsplit(r.url).path)))
+            failures = [
+                dict(status=404, content_type="application/json", body="{}"),
+                dict(status=200, content_type="text/event-stream", body="event: operation\ndata: {\n\n"),
+                dict(status=200, content_type="text/event-stream", body=""),
+            ]
+            if fallback:
+                page.route("**/api/operations/*/events", lambda route: route.fulfill(**failures.pop(0)), times=3)
+
+            with next((self.home / "indexes").glob("*/lease")).open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH)
+                page.get_by_label("Add file or folder").click()
+                page.get_by_role("button", name="Add folder", exact=True).click()
+                self.confirm(page, "Add folder", folder)
+                panel = page.get_by_label("Operation status")
+                expect(panel.get_by_role("status")).to_have_text("Updating index")
+                expect(panel.get_by_role("progressbar", name="Updating index")).to_have_attribute("max", "2")
+                expect(panel.get_by_role("progressbar")).to_have_attribute("aria-valuetext", "0 of 2 documents")
+                expect(panel).to_contain_text("0 of 2 documents")
+                timer = panel.get_by_role("timer")
+                expect(timer).to_have_attribute("aria-live", "off")
+                before = timer.inner_text()
+                page.wait_for_timeout(1900)
+                self.assertNotEqual(before, timer.inner_text())
+                self.assertFalse(page.locator(".alert").count())
+                events = [path for _, path in requests if path.endswith("/events")]
+                self.assertEqual(3 if fallback else 1, len(events))
+                self.assertEqual(1, len(set(events)))
+                polls = requests.count(("GET", events[0].removesuffix("/events")))
+                if fallback:
+                    self.assertGreaterEqual(polls, 4)
+                else:
+                    self.assertEqual(0, polls)
+                self.assertEqual(0, requests.count(("GET", "/api/collections")))
+            expect(panel).to_contain_text("2 added")
+            expect(page.locator(".record")).to_have_count(3)
+            elapsed = timer.inner_text()
+            page.wait_for_timeout(700)
+            self.assertEqual(elapsed, timer.inner_text())
+            self.assertEqual(1, requests.count(("GET", "/api/collections")))
+            self.assertEqual(1, sum(method == "POST" for method, _ in requests))
+            panel.get_by_label("Dismiss operation").click()
+            expect(panel).to_have_count(0)
+
+    def test_expired_operation(self):
+        with self.serve():
+            page = self.open()
+            requests = []
+            page.on("request", lambda r: requests.append((r.method, urlsplit(r.url).path)))
+
+            def expire(route):
+                path = urlsplit(route.request.url).path
+                if path.endswith("/events"):
+                    # Only finished jobs can expire. A 202 alone does not mean
+                    # the collection is committed and visible to a refresh.
+                    operation = path.removeprefix("/api").removesuffix("/events")
+                    with self.events(operation) as events:
+                        self.assertEqual("completed", list(events)[-1]["status"])
+                route.fulfill(status=404, json={"code": "not_found", "message": "Gone"})
+
+            page.route("**/api/operations/**", expire)
+            page.get_by_text("Create collection", exact=True).first.click()
+            self.confirm(page, "Create collection", "History")
+            expect(page.locator(".alert")).to_contain_text("Operation history expired")
+            expect(page.locator(".picker summary")).to_contain_text("History")
+            self.assertEqual(1, requests.count(("GET", "/api/collections")))
+            self.assertEqual(1, requests.count(("POST", "/api/collections")))
+            expect(page.locator(".operation")).to_have_count(0)
+
+    def test_stream_validation_and_units(self):
+        import json
+        with self.serve():
+            page = self.open()
+            held, writes = [], []
+            page.on("request", lambda r: writes.append(r.method) if r.method == "POST" else None)
+
+            def simulate(route):
+                status = urlsplit(route.request.url).path.removesuffix("/events")
+                base = dict(id=status.split("/")[-1], statusUrl=status, target="Test", status="running", elapsedMs=0)
+                # A full bar is still running. An unrelated event must trigger
+                # status recovery without completing this operation.
+                snapshots = [
+                    dict(base, phase="Copying model", unit="bytes", processed=2**32, total=2**32),
+                    dict(base, phase="Finished", id="other", status="completed"),
+                ]
+                body = "".join(f"event: operation\ndata: {json.dumps(item)}\n\n" for item in snapshots)
+                route.fulfill(status=200, content_type="text/event-stream", body=body)
+
+            page.route("**/api/operations/*/events", simulate, times=1)
+            page.route("**/api/operations/*", lambda route: held.append(route), times=1)
+            page.get_by_text("Create collection", exact=True).first.click()
+            with page.expect_request("**/api/operations/*"):
+                self.confirm(page, "Create collection", "Units")
+            panel = page.get_by_label("Operation status")
+            expect(panel.get_by_role("progressbar", name="Copying model")).to_have_attribute("max", str(2**32))
+            expect(panel).to_contain_text("GiB")
+            expect(panel.get_by_label("Dismiss operation")).to_have_count(0)
+            held[0].continue_()
+            expect(page.locator(".picker summary")).to_contain_text("Units")
+            expect(panel).to_have_count(0)
+            self.assertEqual(["POST"], writes)
+
+    def test_unresponsive_stream(self):
+        with self.serve():
+            page = self.open()
+            requests = []
+            page.on("request", lambda r: requests.append((r.method, urlsplit(r.url).path)))
+            held = []
+            page.route("**/api/operations/*/events", lambda route: held.append(route))
+            page.get_by_text("Create collection", exact=True).first.click()
+            self.confirm(page, "Create collection", "Timeout")
+            expect(page.get_by_label("Operation status")).to_be_visible()
+            expect(page.locator(".picker summary")).to_contain_text("Timeout", timeout=35000)
+            self.assertEqual(1, len(held))
+            self.assertEqual(1, requests.count(("GET", "/api/collections")))
+            self.assertEqual(1, requests.count(("POST", "/api/collections")))
+            expect(page.locator(".operation")).to_have_count(0)
+
     def test_reconnect(self):
+        import fcntl
         folder = self.cwd / "reference"
         folder.mkdir()
         for n in range(2):
             (folder / f"{n}.txt").write_text("evergreen")
         self.cli("collection", "create", "Library")
+        seed = self.cwd / "seed.txt"
+        seed.write_text("Existing document")
+        self.cli("add", "Library", seed)
         with self.serve():
             page = self.open()
-            writes = []
-            page.on("request", lambda r: writes.append(r.method) if r.method == "POST" else None)
-            page.route("**/api/operations/*", lambda route: route.abort(), times=1)
-            page.get_by_text("Add folder", exact=True).click()
-            self.confirm(page, "Add folder", folder)
-            expect(page.locator(".alert")).to_contain_text("Server unavailable")
-            # Even a successful read on another page must leave a way to resume polling.
-            page.locator(".models-link").click()
-            expect(page.get_by_text("Install from folder")).to_be_visible()
-            expect(page.get_by_label("Operation status")).to_be_visible()
-            page.get_by_text("Reconnect").click()
+            requests, held = [], []
+            page.on("request", lambda r: requests.append((r.method, urlsplit(r.url).path)))
+            page.route("**/api/operations/**", lambda route: route.abort(), times=2)
+            with next((self.home / "indexes").glob("*/lease")).open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH)
+                page.get_by_label("Add file or folder").click()
+                page.get_by_role("button", name="Add folder", exact=True).click()
+                self.confirm(page, "Add folder", folder)
+                expect(page.locator(".alert")).to_contain_text("Server unavailable")
+                # A successful unrelated read must leave a way to resume observation.
+                page.locator(".models-link").click()
+                expect(page.get_by_text("Install from folder")).to_be_visible()
+                expect(page.get_by_label("Operation status")).to_be_visible()
+                stream, = [path for _, path in requests if path.endswith("/events")]
+                operation = stream.removeprefix("/api").removesuffix("/events")
+                self.assertEqual("running", self.api(operation)["status"])
+                page.route("**/api/access", lambda route: held.append(route), times=1)
+                with page.expect_request("**/api/access"):
+                    page.get_by_text("Reconnect", exact=True).click()
+                expect(page.get_by_text("Reconnecting…")).to_be_visible()
+            # Let this exact job finish while the reconnect request is outstanding.
+            with self.events(operation) as events:
+                self.assertEqual("completed", list(events)[-1]["status"])
+            held[0].continue_()
             expect(page.locator(".operation")).to_contain_text("2 added")
-            self.assertEqual(writes, ["POST"])
             page.locator(".tab-row").get_by_text("Documents").click()
-            expect(page.locator(".record")).to_have_count(2)
+            expect(page.locator(".record")).to_have_count(3)
+            self.assertEqual([stream, stream], [path for _, path in requests if path.endswith("/events")])
+            self.assertEqual(1, sum(method == "POST" for method, _ in requests))
+            self.assertEqual(1, requests.count(("GET", "/api/collections")))
 
     def test_sync(self):
         folder = self.cwd / "reference"
@@ -288,7 +470,13 @@ class Browser(BrowserCase):
             page = self.open()
             page.get_by_role("link", name="Preview sync", exact=True).click()
             page.get_by_label("Absolute folder path").fill(str(folder))
-            page.get_by_role("button", name="Preview", exact=True).click()
+            held = []
+            page.route("**/sync/preview", lambda route: held.append(route), times=1)
+            with page.expect_request("**/sync/preview"):
+                page.get_by_role("button", name="Preview", exact=True).click()
+            expect(page.get_by_role("timer")).to_be_visible()
+            expect(page.locator(".operation")).to_have_count(0)
+            held.pop().continue_()
             expect(page.locator(".path-row.missing")).to_have_count(1)
             expect(page.locator(".review .metadata .path-row")).to_have_count(0)
             page.get_by_text("Unchanged files").click()
@@ -307,7 +495,11 @@ class Browser(BrowserCase):
             page.get_by_role("button", name="Preview", exact=True).click()
             expect(page.locator(".path-row.removed")).to_have_count(2)
             page.get_by_text("Apply sync", exact=True).click()
-            self.confirm(page, "Apply and remove")
+            page.route("**/sync", lambda route: held.append(route), times=1)
+            with page.expect_request("**/sync"):
+                page.locator(".prompt-content").get_by_role("button", name="Apply and remove").click()
+            expect(page.locator(".prompt-content").get_by_role("timer")).to_be_visible()
+            held.pop().continue_()
             expect(page.locator(".operation")).to_contain_text("2 removed")
             expect(page.get_by_label("Absolute folder path")).to_have_value("")
             doc, = self.data("list", "Library")

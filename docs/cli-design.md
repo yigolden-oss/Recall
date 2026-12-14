@@ -22,6 +22,23 @@ recall mcp --collection engineering --collection research
 
 The example assumes a bundled default model and an existing research collection. Import reads the documents once. Search and MCP read stored passages even if the source folder is disconnected. After a successful sync, the next query sees the changes without restarting MCP.
 
+## Progress and output
+
+The recursive `--progress auto|always|never` option applies to CLI commands, including the separate archive runner. Resolve it once per invocation, before workspace and model setup. Apply the first matching rule.
+
+| Condition | Behavior |
+| --- | --- |
+| MCP, web host, help, parse error | Preserve protocol, startup and parser output |
+| JSON, any `never` setting or any redirected standard stream | Disable rendering |
+| `always` | Allow rendering on three terminals, including CI |
+| Default `auto` | Require three terminals, an interactive environment and no CI indication. Suppress on detection failures. |
+
+Use `--json` where supported or `--progress never` in agents with a pseudo-terminal. The CLI emits no redirected progress log or machine-readable progress events. The temporary line uses stdout. Stderr carries diagnostics and existing confirmation prompts. Commands with no result stay silent on success.
+
+Core reports immutable phase snapshots with nullable 64-bit counts and units. A command replaces its latest snapshot without waiting for the terminal. A monotonic timer waits a second, then draws at most ten frames per second, with ASCII output constrained to one line. A positive total enables a phase percentage. Scans discover files once and report unknown totals during enumeration. Pause and clear for prompts, excluding that wait from elapsed time. Join the timer before writing any permanent output.
+
+Hold the writer lease through indexing and the pending check, including partially successful imports. Preserve the saved result and diagnostics once on a failed drain and return nonzero. The next write can recover older pending work or a missing generation. Incremental counts advance after committed batches. Reindex and model activation rebuild **all collections**. Model validation, rechunking, embedding, index finalization and publication have separate phases. Enumeration can finish before the last commit and coverage check. Dry runs still hash, extract and chunk changed files without draining. Archive byte counts measure uncompressed payloads. Catalog byte totals cover both graph and tokenizer.
+
 ## Components and ownership
 
 | Component | Responsibility |
@@ -33,7 +50,7 @@ The example assumes a bundled default model and an existing research collection.
 | Recall.Extraction | Markdown, plain text and PDF readers that return structured passages with source locations |
 | Recall.Embeddings | Local model discovery, tokenizer adapters and [ONNX Runtime](https://onnxruntime.ai/docs/api/csharp-api.html) CPU inference |
 
-These are code boundaries within a process. The CLI and MCP adapters call the same application services. Explicitly register tools and model adapters, and use source-generated System.Text.Json serialization. Keep download code in the management command path. A future Web UI can reuse the application services.
+These are code boundaries within a process. The CLI and MCP adapters call the same application services. Explicitly register tools and model adapters, and use source-generated System.Text.Json serialization. Keep download code in the management command path. The web workspace reuses the same application callbacks.
 
 ## Deployment and model discovery
 

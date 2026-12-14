@@ -62,6 +62,7 @@
                 @if (start + content.Length < slice.TotalLength)
                 {
                     <button class="button" disabled="@busy" @onclick="More">Load more text</button>
+                    @if (busy) { <span role="status">Loading text… <Elapsed /></span> }
                 }
             </article>
         </div>
@@ -88,7 +89,7 @@
     }
     else if (error == null)
     {
-        <div class="empty" role="status"><FluentProgressRing />Opening stored revision…</div>
+        <div class="empty" role="status"><FluentProgressRing />Opening stored revision… <Elapsed /></div>
     }
 </div>
 

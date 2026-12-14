@@ -34,13 +34,17 @@
                     State.Error ?? "Operation status unavailable. Reconnect to check progress.")</span>
                 @if (Api.Offline || State.Library == null || State.StatusUnavailable)
                 {
-                    <FluentButton OnClick="State.ConnectAsync">Reconnect</FluentButton>
+                    <FluentButton Disabled="@State.Connecting" OnClick="State.ConnectAsync">Reconnect</FluentButton>
                 }
                 else
                 {
                     <button class="icon" aria-label="Dismiss" @onclick="@(() => State.Report(null))"><Glyph Value="@(new I.Dismiss())" /></button>
                 }
             </div>
+        }
+        @if (State.Library != null && (State.Connecting || State.Refreshing))
+        {
+            <div class="row" role="status">@(State.Connecting ? "Reconnecting…" : "Refreshing workspace…") <Elapsed /></div>
         }
         <OperationPanel />
         @ChildContent

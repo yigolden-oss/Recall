@@ -25,7 +25,16 @@ public class ModelTests
             const string Key = "multilingual-e5-small@int8-v1";
             Package bundled = models.Find(Key);
             Assert.Throws<ArgumentException>(() => models.Remove(Key, null));
-            Package installed = models.Install(bundled.Directory);
+            var reports = new List<OperationProgress>();
+            Package installed = models.Install(bundled.Directory, reports.Add);
+            OperationProgress transferred = reports.Last(x => x.Phase == "Copying model");
+            OperationProgress verified = reports.Last(x => x.Phase == "Verifying model package");
+            Assert.AreEqual(Download.Catalog[Key].Bytes, verified.Processed);
+            Assert.AreEqual(verified.Total, verified.Processed);
+            Assert.AreEqual(transferred.Total, transferred.Processed);
+            Assert.IsTrue(transferred.Total > 100_000_000);
+            CollectionAssert.AreEqual(new[] { "Reading model package", "Copying model", "Verifying model package",
+                "Checking model inference", "Installing model" }, reports.Select(x => x.Phase).Distinct().ToArray());
             Assert.AreEqual("user", installed.Source);
             Assert.Throws<InvalidOperationException>(() => models.Remove(Key, installed.Profile));
             Assert.Throws<IOException>(() => models.Stage(stage =>

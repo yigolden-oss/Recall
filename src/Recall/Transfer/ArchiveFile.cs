@@ -78,7 +78,8 @@ internal static class ArchiveFile
     private const string ChecksumsName = "checksums.json";
     private static readonly ArchiveJson Json = ArchiveJson.Default;
 
-    public static void Write(string path, ArchiveManifest manifest, IEnumerable<(string Name, string File)> payload)
+    public static void Write(string path, ArchiveManifest manifest, IEnumerable<(string Name, string File)> payload,
+        Action<OperationProgress>? progress = null)
     {
         manifest.Validate(manifest.Kind);
         string target = Path.GetFullPath(path);
@@ -102,14 +103,23 @@ internal static class ArchiveFile
                 byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(manifest, Json.ArchiveManifest);
                 WriteMetadata(archive, ManifestName, metadata);
                 sums.Add(ManifestName, Convert.ToHexStringLower(SHA256.HashData(metadata)));
-                foreach ((string name, string source) in payload)
+                progress?.Invoke(new("Preparing archive"));
+                (string Name, string File)[] files = [.. payload];
+                long total = files.Sum(item =>
+                {
+                    Manifest.CheckPath(item.File);
+                    return new FileInfo(item.File).Length;
+                });
+                var transfer = new ByteProgress("Packing archive", total, progress);
+                foreach ((string name, string source) in files)
                 {
                     ValidateEntry(name, manifest);
                     Manifest.CheckPath(source);
                     using FileStream input = File.OpenRead(source);
                     using Stream output = archive.CreateEntry(name, CompressionLevel.Fastest).Open();
-                    sums.Add(name, Copy(input, output, input.Length));
+                    sums.Add(name, Copy(input, output, input.Length, transfer));
                 }
+                progress?.Invoke(new("Finalizing archive"));
                 WriteMetadata(archive, ChecksumsName, JsonSerializer.SerializeToUtf8Bytes(sums, Json.DictionaryStringString));
             }
             File.Move(temp, target);
@@ -132,8 +142,9 @@ internal static class ArchiveFile
 
     // Extract only ordinary files into a new private directory. No archive
     // permissions, links, directory entries or paths are applied to the destination.
-    public static ArchiveManifest Read(string path, string kind, Workspace stage)
+    public static ArchiveManifest Read(string path, string kind, Workspace stage, Action<OperationProgress>? progress = null)
     {
+        progress?.Invoke(new("Validating archive"));
         using ZipArchive archive = ZipFile.OpenRead(path);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (archive.Entries.Any(e => !names.Add(e.FullName)) || archive.GetEntry("recall.db") == null)
@@ -153,6 +164,8 @@ internal static class ArchiveFile
             throw new InvalidDataException("Incomplete archive or manifest checksum mismatch.");
         }
 
+        long total = archive.Entries.Where(e => e.FullName is not (ManifestName or ChecksumsName)).Sum(e => e.Length);
+        var transfer = new ByteProgress("Extracting archive", total, progress);
         foreach (ZipArchiveEntry entry in archive.Entries)
         {
             string name = entry.FullName;
@@ -170,7 +183,7 @@ internal static class ArchiveFile
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             using Stream input = entry.Open();
             using var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
-            if (Copy(input, output, entry.Length) != expected)
+            if (Copy(input, output, entry.Length, transfer) != expected)
             {
                 throw new InvalidDataException($"Checksum mismatch for {name}.");
             }
@@ -191,7 +204,7 @@ internal static class ArchiveFile
         return output.ToArray();
     }
 
-    private static string Copy(Stream input, Stream output, long remaining)
+    private static string Copy(Stream input, Stream output, long remaining, ByteProgress? transfer = null)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[65536];
@@ -204,6 +217,7 @@ internal static class ArchiveFile
             }
             hash.AppendData(buffer, 0, count);
             output.Write(buffer, 0, count);
+            transfer?.Advance(count);
         }
         if (remaining != 0)
         {

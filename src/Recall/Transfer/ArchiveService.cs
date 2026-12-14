@@ -9,8 +9,9 @@ internal sealed record TransferResult(string Kind, string Archive, string? Colle
 
 internal static class ArchiveService
 {
-    public static TransferResult Export(Workspace home, string path, string? collection, bool includeModels)
+    public static TransferResult Export(Workspace home, string path, string? collection, bool includeModels, Action<OperationProgress>? progress = null)
     {
+        progress?.Invoke(new("Opening workspace for export"));
         if (!File.Exists(home.Database))
         {
             throw new InvalidOperationException("No workspace to export. Check RECALL_HOME.");
@@ -20,6 +21,7 @@ internal static class ArchiveService
         using var models = new Models(home);
         string? scope = collection == null ? null : origin.Require(collection).Id;
         IndexState state = origin.State();
+        progress?.Invoke(new("Checking model packages"));
         Package[] packages = Packages(models, state.Profile, collection == null, includeModels);
         DirectoryInfo temp = Staging(Path.GetDirectoryName(Path.GetFullPath(path))!);
         try
@@ -28,9 +30,11 @@ internal static class ArchiveService
             Workspace indexHome = home;
             string? generation = null;
             Collection[] items;
+            progress?.Invoke(new("Creating database snapshot"));
             using (var snapshot = new Store(stage, true))
             {
                 snapshot.CopySnapshot(origin, scope);
+                progress?.Invoke(new("Validating snapshot"));
                 snapshot.ValidateSnapshot();
                 items = snapshot.Collections();
                 if (collection == null && snapshot.ChunkCount() > 0)
@@ -40,8 +44,9 @@ internal static class ArchiveService
                     if (state.Pending != 0 || !new Corpus(home).Exists(state.Generation))
                     {
                         indexHome = stage;
-                        new Indexing(snapshot, new Corpus(stage), models).Rebuild();
+                        new Indexing(snapshot, new Corpus(stage), models, progress).Rebuild();
                     }
+                    progress?.Invoke(new("Verifying shared index"));
                     generation = snapshot.State().Generation;
                     new Corpus(indexHome).Verify(generation, snapshot.ChunkCount());
                 }
@@ -50,7 +55,7 @@ internal static class ArchiveService
             var manifest = new ArchiveManifest(ArchiveManifest.Version, collection == null ? "workspace" : "collection",
                 Store.SchemaVersion, collection, state.Profile, [.. packages.Select(p => p.Profile)],
                 generation == null ? null : Corpus.Format, generation);
-            ArchiveFile.Write(path, manifest, Files(stage, indexHome, generation, packages));
+            ArchiveFile.Write(path, manifest, Files(stage, indexHome, generation, packages), progress);
             return Result(manifest, path, collection, items);
         }
         finally
@@ -119,14 +124,15 @@ internal static class ArchiveService
 
     private static string[] PackageFiles(Manifest model) => ["manifest.json", model.Graph, model.Tokenizer, "LICENSE"];
 
-    public static TransferResult Import(Workspace home, string path, string kind, string? name)
+    public static TransferResult Import(Workspace home, string path, string kind, string? name, Action<OperationProgress>? progress = null)
     {
         string root = Path.TrimEndingDirectorySeparator(home.Home);
         DirectoryInfo temp = Staging(Directory.Exists(root) ? root : Path.GetDirectoryName(root)!);
         try
         {
             var stage = new Workspace(temp.FullName);
-            ArchiveManifest manifest = ArchiveFile.Read(path, kind, stage);
+            ArchiveManifest manifest = ArchiveFile.Read(path, kind, stage, progress);
+            progress?.Invoke(new("Validating snapshot"));
             using var snapshot = new Store(stage, false, snapshot: true);
             snapshot.ValidateSnapshot();
             Collection[] items = snapshot.Collections();
@@ -138,8 +144,10 @@ internal static class ArchiveService
 
             if (kind == "workspace")
             {
+                progress?.Invoke(new("Verifying shared index"));
                 VerifyIndex(snapshot, manifest.IndexGeneration);
             }
+            progress?.Invoke(new("Checking model packages"));
             Package[] packages = VerifyPackages(stage, manifest.Models);
             name ??= manifest.Collection;
             using IDisposable writer = home.LockWriter();
@@ -158,10 +166,17 @@ internal static class ArchiveService
             }
             Package[] missing = MissingPackages(models, packages);
             using var target = new Store(home, true, name == null ? null : models.Initial);
-            Install(target, models, missing, snapshot, name, manifest.IndexGeneration);
+            Install(target, models, missing, snapshot, name, manifest.IndexGeneration, progress);
             if (name != null)
             {
-                new Indexing(target, new Corpus(home), models).Drain();
+                try
+                {
+                    Program.Drain(target, models, progress);
+                }
+                catch (Exception error)
+                {
+                    throw new InvalidOperationException($"Collection saved, but local indexing failed. {error.Message}", error);
+                }
             }
             return Result(manifest, path, name, items);
         }
@@ -247,7 +262,7 @@ internal static class ArchiveService
 
     // Publish the database transaction last. If validation or installation fails,
     // remove only the new packages and index files created by this import.
-    private static void Install(Store target, Models models, Package[] missing, Store snapshot, string? name, string? generation)
+    private static void Install(Store target, Models models, Package[] missing, Store snapshot, string? name, string? generation, Action<OperationProgress>? progress)
     {
         var installed = new List<Package>();
         string? index = null;
@@ -255,16 +270,18 @@ internal static class ArchiveService
         {
             foreach (Package package in missing)
             {
-                installed.Add(models.Install(package.Directory));
+                installed.Add(models.Install(package.Directory, progress));
             }
 
             if (name != null)
             {
+                progress?.Invoke(new("Restoring collection"));
                 IEncoder? tokens = target.State().Profile is { } profile ? models.Resolve(profile) : null;
                 target.ImportCollection(snapshot, name, tokens);
                 return;
             }
 
+            progress?.Invoke(new("Restoring workspace"));
             if (generation != null)
             {
                 Directory.CreateDirectory(target.Home.Indexes);

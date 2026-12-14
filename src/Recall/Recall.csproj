@@ -6,10 +6,15 @@
     <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Recall.Tests" />
     <EmbeddedResource Include="../../catalog/*" LogicalName="catalog/%(Filename)%(Extension)" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- In a solution build, wait for the browser build before publishing it
+         so both targets never write the same static asset cache concurrently. -->
     <ProjectReference Include="../Recall.Web/Recall.Web.csproj" ReferenceOutputAssembly="false"
-                      BuildReference="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+                      Private="false" SkipGetTargetFrameworkProperties="true">
+      <BuildReference Condition="'$(BuildingSolutionFile)' != 'true'">false</BuildReference>
+    </ProjectReference>
     <ProjectReference Include="../Recall.Web.Contracts/Recall.Web.Contracts.csproj" />
     <ProjectReference Include="../Recall.Core/Recall.Core.csproj" />
     <ProjectReference Include="../Recall.Sqlite/Recall.Sqlite.csproj" />
@@ -24,6 +29,8 @@
     <PropertyGroup>
       <WebPublishDir>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)browser/</WebPublishDir>
     </PropertyGroup>
+    <!-- Discard obsolete fingerprinted assets from earlier browser publishes. -->
+    <RemoveDir Directories="$(WebPublishDir)wwwroot" />
     <MSBuild Projects="../Recall.Web/Recall.Web.csproj" Targets="Publish"
              RemoveProperties="RuntimeIdentifier;SelfContained;PublishAot;PublishUrl;OutputPath"
              Properties="Configuration=$(Configuration);PublishDir=$(WebPublishDir)" />

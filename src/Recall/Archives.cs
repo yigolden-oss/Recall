@@ -1,6 +1,7 @@
 using System.CommandLine;
 
 using Recall.Core;
+using Recall.Progress;
 using Recall.Transfer;
 
 namespace Recall;
@@ -25,8 +26,8 @@ internal static partial class Program
             export.Add(collection);
             export.Add(models);
         }
-        export.SetAction(p => TransferArchive(p, "Exported", home => ArchiveService.Export(home, p.GetRequiredValue(output),
-            scoped ? p.GetRequiredValue(collection) : null, scoped && p.GetValue(models))));
+        export.SetAction(p => TransferArchive(p, "Exported", (home, report) => ArchiveService.Export(home, p.GetRequiredValue(output),
+            scoped ? p.GetRequiredValue(collection) : null, scoped && p.GetValue(models), report)));
 
         var archive = new Argument<string>("archive") { Description = "Trusted .recall archive path" };
         var name = new Option<string>("--name") { Description = "Import under a new collection name" };
@@ -35,31 +36,36 @@ internal static partial class Program
         {
             import.Add(name);
         }
-        import.SetAction(p => TransferArchive(p, "Imported", home => ArchiveService.Import(home, p.GetRequiredValue(archive),
-            scoped ? "collection" : "workspace", scoped ? p.GetValue(name) : null)));
+        import.SetAction(p => TransferArchive(p, "Imported", (home, report) => ArchiveService.Import(home, p.GetRequiredValue(archive),
+            scoped ? "collection" : "workspace", scoped ? p.GetValue(name) : null, report)));
         group.Add(export);
         group.Add(import);
     }
 
-    private static int TransferArchive(ParseResult p, string action, Func<Workspace, TransferResult> transfer)
+    private static int TransferArchive(ParseResult p, string action, Func<Workspace, Action<OperationProgress>?, TransferResult> transfer)
     {
+        using var output = new CommandOutput();
         try
         {
-            TransferResult result = transfer(Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME")));
+            TransferResult result;
+            using (CommandProgress progress = StartProgress(p))
+            {
+                result = transfer(Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME")), progress.Report);
+            }
             if (p.GetValue(Json))
             {
-                WriteJson(result);
+                output.WriteJson(result);
             }
             else
             {
                 string subject = result.Collection == null ? $"workspace ({result.Collections} collections)" : $"collection '{result.Collection}'";
-                Console.WriteLine($"{action} {subject}, {result.Documents} documents, {result.Models.Length} models. {result.Archive}");
+                output.Out.WriteLine($"{action} {subject}, {result.Documents} documents, {result.Models.Length} models. {result.Archive}");
             }
             return 0;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"recall: {e.Message}");
+            output.Error.WriteLine($"recall: {e.Message}");
             return 1;
         }
     }
