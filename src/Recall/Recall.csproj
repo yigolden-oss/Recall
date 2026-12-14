@@ -14,4 +14,13 @@
     <PackageReference Include="System.CommandLine" Version="3.0.1" />
     <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
   </ItemGroup>
+  <!-- The default PreserveNewest can retain a different, telemetry-enabled native
+       runtime after downgrades. Always deploy the assets chosen by restore. -->
+  <Target Name="CopySelectedNativeLibraries" BeforeTargets="_ComputeResolvedFilesToPublishTypes">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.so'">
+        <CopyToPublishDirectory>IfDifferent</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

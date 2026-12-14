@@ -8,7 +8,7 @@ from cli import BIN, Cli
 
 class Server:
     def __init__(self, test, *scope):
-        self.proc = subprocess.Popen([BIN, "mcp", *scope], env=test.env, cwd=test.cwd,
+        self.proc = subprocess.Popen([*getattr(test, "prefix", []), BIN, "mcp", *scope], env=test.env, cwd=test.cwd,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         test.addCleanup(self.close)
         self.n = 0

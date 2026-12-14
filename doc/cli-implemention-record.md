@@ -188,3 +188,11 @@ Added bundled default selection for a new database, batched incremental embeddin
 ### 2026-12-14 — Step 11 — Done
 
 Integrated exact Float32 vector search with LeanCorpus HNSW disabled, prefiltering, semantic minimum, defaults and explicit errors. Both paths refill stale and tied candidates before stable rank fusion. RankingTests passed with 105 closer out-of-scope vectors, a sub-threshold record, >100 tied hits, deletion and fallback. Reference calibration on tests/benchmark/corpus.py chose 0.795 INT8 and 0.780 FP32 (largest unrelated maxima 0.7914 and 0.7788). Published CLI and MCP agree on the benchmark query for each mode. Hybrid recall@10 was 12/12 for each export. Unrelated queries still produced false positives. See step 12 for the final measurements.
+
+### 2026-12-14 — Step 12 — In progress
+
+The initial short native CLI query had an empty strace network trace. A longer network-enabled MCP session using Microsoft.ML.OnnxRuntime 1.32.0 made a CONNECT request to mobile.events.data.microsoft.com through the system proxy. The disabled run showed two failed socket creations. This fails acceptance despite OrtEnv.DisableTelemetryEvents(). The [runtime privacy documentation](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md#disabling-telemetry) explains that API suppression can be too late for initialization. Replacing the runtime with a Linux build without 1DS, then rerunning the full network test and comparing reference vectors.
+
+### 2026-12-14 — Step 12 — In progress
+
+Pinned Microsoft.ML.OnnxRuntime 1.28.0. The linux-x64 native asset does not include the 1DS endpoint. An existing publish directory retained the newer library due to PreserveNewest. Changed native publication to IfDifferent and added an independent native SHA-256 guard to scripts/package.py. Verified fresh and overlaid publishes both match 1461ef7cc3d9e49982591721683cc3e3a55580aeca9a5254e7aac47b75ee4bab. All 14 .NET tests passed with both local packages, including the Python reference tolerances. On a read-only install, tests/integration/offline.py passed with all 17 strace -f -e trace=%network logs empty, both with socket creation denied via syscall injection and with normal networking. Final package and benchmark checks remain.

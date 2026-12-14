@@ -59,7 +59,7 @@ class Cli(unittest.TestCase):
         self.env = dict(os.environ, RECALL_HOME=str(self.home))
 
     def cli(self, *args, ok=True, stdin="", env=None):
-        p = subprocess.run([BIN, *args], input=stdin, text=True, capture_output=True,
+        p = subprocess.run([*getattr(self, "prefix", []), BIN, *args], input=stdin, text=True, capture_output=True,
                            env=env or self.env, cwd=self.cwd, timeout=90)
         self.assertEqual(ok, p.returncode == 0, (args, p.stdout, p.stderr))
         return p.stdout if ok else p.stderr
