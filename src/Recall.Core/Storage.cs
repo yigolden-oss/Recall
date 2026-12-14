@@ -17,6 +17,11 @@ public interface IStore
     void Create(string name);
     void Remove(Collection collection);
     IndexState State();
+    void Register(string collectionId, Source source);
+    void ScanStatus(Source source, string status);
+    Document[] Documents(string[] scope, int offset = 0, int limit = int.MaxValue);
+    void Save(Source source, Stored stored, Chunk[] chunks);
+    void RemoveDocument(string collectionId, string id);
 }
 
 public static class Collections

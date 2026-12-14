@@ -13,6 +13,7 @@ internal static partial class Program
     public static async Task<int> Main(string[] args)
     {
         var root = new RootCommand("Recall — local document search and MCP server") { Json, CollectionCommands() };
+        AddDocuments(root);
         return await root.Parse(args).InvokeAsync();
     }
 
@@ -104,4 +105,6 @@ internal static partial class Program
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(Collection))]
 [JsonSerializable(typeof(Collection[]))]
+[JsonSerializable(typeof(Changes))]
+[JsonSerializable(typeof(Document[]))]
 internal partial class Output : JsonSerializerContext;

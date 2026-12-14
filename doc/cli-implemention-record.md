@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 04. Persist extracted documents, revisions and pending operations.
+**Next step** — 05. Drain pending operations and search scoped LeanCorpus records.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -15,8 +15,8 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 01 | NativeAOT build and compatibility tests | — | Done |
 | 02 | Shared storage and collections | 01 | Done |
 | 03 | Extraction and chunking | 01 | Done |
-| 04 | Document commands and durable changes | 02, 03 | In progress |
-| 05 | Keyword search and index recovery | 04 | Planned |
+| 04 | Document commands and durable changes | 02, 03 | Done |
+| 05 | Keyword search and index recovery | 04 | In progress |
 | 06 | Folder synchronization | 05 | Planned |
 | 07 | Read-only MCP session | 05 | Planned |
 | 08 | Local embedding profile and discovery | 02, 03 | Planned |
@@ -156,3 +156,7 @@ Added the WAL schema, version guard, per-home writer lock and collection command
 ### 2026-12-14 — Step 03 — Done
 
 Added IExtractor, the local preview PDF adapter, Markdig sections, strict text decoding and a repeatable chunker with a replaceable token counter. Ranges use UTF-16 start and exclusive end. Overlap is applied inside oversized blocks to avoid duplicating unrelated paragraphs. dotnet test passed 4 tests, including the generated PDF fixtures (two columns, blank middle page, Chinese and accented text, image-only), Unicode ranges, CRLF, nested headings and long/short code fences.
+
+### 2026-12-14 — Step 04 — Done
+
+Implemented recursive imports, individual files, list, tracked update, scoped remove, source registration and per-document transactions. dotnet test --no-build passed all 5 after a clean build. StorageTests forces a pending insert failure with a SQLite trigger, verifies rollback of text/chunks/metadata, bad UTF-8 handling, stable identities, unchanged inputs, isolation and source survival. Manual CLI import of doc reported 3 documents and (as expected before 05) incomplete indexing.
