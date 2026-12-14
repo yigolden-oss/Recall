@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+
 using Recall.Core;
 
 namespace Recall.Embeddings;
@@ -14,43 +15,58 @@ public sealed record ModelInfo(string Key, string Source, string? Directory, int
 
 public sealed partial class Models(Workspace home, string? bundledRoot = null) : IModels, IDisposable
 {
-    private readonly string bundled = bundledRoot ?? Workspace.BundledModels;
-    private readonly Dictionary<string, (long Size, DateTime Modified, string Hash)> digests = [];
-    private E5? current;
+    private readonly string _bundled = bundledRoot ?? Workspace.BundledModels;
+    private readonly Dictionary<string, (long Size, DateTime Modified, string Hash)> _digests = [];
+    private E5? _current;
 
     private string Digest(string path)
     {
         var file = new FileInfo(path);
-        if (digests.TryGetValue(path, out var entry) && entry.Size == file.Length && entry.Modified == file.LastWriteTimeUtc)
+        if (_digests.TryGetValue(path, out (long Size, DateTime Modified, string Hash) entry) && entry.Size == file.Length && entry.Modified == file.LastWriteTimeUtc)
+        {
             return entry.Hash;
-        using var stream = File.OpenRead(path);
+        }
+
+        using FileStream stream = File.OpenRead(path);
         string hash = Convert.ToHexStringLower(SHA256.HashData(stream));
-        digests[path] = (file.Length, file.LastWriteTimeUtc, hash);
+        _digests[path] = (file.Length, file.LastWriteTimeUtc, hash);
         return hash;
     }
 
     private IEnumerable<Package> Inspect(string root, string source, string? key)
     {
         if (!Directory.Exists(root))
+        {
             yield break;
+        }
+
         Manifest.CheckPath(root);
-        foreach (var model in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+        foreach (string? model in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
         {
             string id = Path.GetFileName(model);
             if (!ModelKey.Safe(id) || (File.GetAttributes(model) & FileAttributes.ReparsePoint) != 0)
-                continue;
-            foreach (var folder in Directory.EnumerateDirectories(model).Order(StringComparer.Ordinal))
             {
-                var expected = $"{id}@{Path.GetFileName(folder)}";
+                continue;
+            }
+
+            foreach (string? folder in Directory.EnumerateDirectories(model).Order(StringComparer.Ordinal))
+            {
+                string expected = $"{id}@{Path.GetFileName(folder)}";
                 if (key != null && key != expected)
+                {
                     continue;
+                }
+
                 Manifest? manifest = null;
                 string? error = null;
                 try
                 {
                     manifest = Manifest.Read(folder);
                     if (manifest.Key != expected)
+                    {
                         throw new InvalidDataException("Model ID or revision does not match its directory.");
+                    }
+
                     manifest.Verify(folder, Digest);
                 }
                 catch (Exception e) when (e is not OutOfMemoryException)
@@ -64,55 +80,72 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
 
     public IEnumerable<Package> Discover(string? key = null)
     {
-        foreach (var group in Inspect(bundled, "bundled", key).Concat(Inspect(home.Models, "user", key)).GroupBy(p => p.Key))
+        foreach (IGrouping<string, Package> group in Inspect(_bundled, "bundled", key).Concat(Inspect(home.Models, "user", key)).GroupBy(p => p.Key))
         {
             bool conflict = group.Where(p => p.Error == null).Select(p => p.Profile.Fingerprint).Distinct().Skip(1).Any();
-            foreach (var package in group)
+            foreach (Package? package in group)
+            {
                 yield return conflict ? package with { Error = "Conflicting packages. Install different contents under distinct revisions." } : package;
+            }
         }
     }
 
     public ModelInfo[] List(IndexState state, string? key = null)
     {
         if (key != null)
+        {
             ModelKey.Parse(key);
+        }
+
         var list = new List<ModelInfo>();
         string indexStatus = state.Pending == 0 ? "ready" : $"{state.Pending} pending";
-        foreach (var p in Discover(key))
+        foreach (Package p in Discover(key))
         {
             bool active = p.Error == null && p.Profile == state.Profile;
             list.Add(new(p.Key, p.Source, p.Directory, p.Manifest?.Dimensions, p.Manifest?.Profile.Fingerprint,
                 p.Error == null, p.Error ?? "manifest and digests verified", active, active ? indexStatus : "inactive", p.Manifest));
         }
         if (state.Profile is { } profile && (key == null || profile.Key == key) && !list.Any(p => p.Active))
+        {
             list.Add(new(profile.Key, "missing", null, 384, profile.Fingerprint, false, "Restore the exact active package.",
                 true, "unavailable", null));
+        }
+
         if (key != null && list.Count == 0)
+        {
             throw new ArgumentException($"Unknown model '{key}'. Run recall model list.");
+        }
+
         return [.. list];
     }
 
     public Package Find(string key)
     {
         ModelKey.Parse(key);
-        var copies = Discover(key).ToArray();
+        Package[] copies = [.. Discover(key)];
         return copies.FirstOrDefault(p => p.Error == null) ??
             throw new InvalidOperationException(copies.FirstOrDefault()?.Error ?? $"Model {key} is not installed.");
     }
 
     public (Profile?, string?) Initial()
     {
-        string file = Path.Combine(bundled, "default.json");
+        string file = Path.Combine(_bundled, "default.json");
         if (!File.Exists(file))
+        {
             return default;
+        }
+
         try
         {
             Manifest.CheckPath(file);
-            var key = JsonSerializer.Deserialize(File.ReadAllBytes(file), ModelJson.Default.ModelKey)
+            ModelKey key = JsonSerializer.Deserialize(File.ReadAllBytes(file), ModelJson.Default.ModelKey)
                 ?? throw new InvalidDataException("Missing default key.");
-            var package = Find(key.Key);
+            Package package = Find(key.Key);
             if (package.Source != "bundled")
+            {
                 throw new InvalidDataException("The default must be bundled.");
+            }
+
             return (package.Profile, null);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -123,17 +156,20 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
 
     public IEncoder Resolve(Profile profile)
     {
-        var package = Find(profile.Key);
+        Package package = Find(profile.Key);
         if (package.Profile != profile)
+        {
             throw new InvalidOperationException($"Fingerprint changed for {profile.Key}. Restore the exact package.");
-        if (current?.Profile != profile)
+        }
+
+        if (_current?.Profile != profile)
         {
             var next = new E5(package.Directory, package.Manifest!);
-            current?.Dispose();
-            current = next;
+            _current?.Dispose();
+            _current = next;
         }
-        return current;
+        return _current;
     }
 
-    public void Dispose() => current?.Dispose();
+    public void Dispose() => _current?.Dispose();
 }

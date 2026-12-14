@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using Recall.Core;
 using Recall.Extraction;
 using Recall.Search;
@@ -19,22 +20,22 @@ public class GenerationTests
         public IEncoder Resolve(Profile selected) => selected == Profile ? this : throw new InvalidOperationException();
         public float[] Query(string text) => [1f, .. new float[383]];
 
-        public float[][] Passages(Passage[] passages) =>
-            Interrupt ? throw new OperationCanceledException() : passages.Select(x => Query(x.Text)).ToArray();
+        public float[][] Passages(Passage[] passages)
+            => Interrupt ? throw new OperationCanceledException() : [.. passages.Select(x => Query(x.Text))];
     }
 
     [TestMethod]
     public void FailedSwitchPreservesSelectionAndReaders()
     {
-        var temp = Directory.CreateTempSubdirectory();
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
         try
         {
             var home = new Workspace(temp.FullName);
             using var db = new Store(home, true);
             var index = new Corpus(home);
-            var a = db.CreateCollection("a");
-            var b = db.CreateCollection("b");
-            var file = Path.Combine(home.Home, "test.txt");
+            Collection a = db.CreateCollection("a");
+            Collection b = db.CreateCollection("b");
+            string file = Path.Combine(home.Home, "test.txt");
             File.WriteAllText(file, "heron " + new string('x', 750));
             var ingest = new Ingestion(db, new Extractor());
             ingest.Add(a, file);
@@ -43,7 +44,7 @@ public class GenerationTests
             var stub = new Stub(new Profile("test@1", "test"));
             var service = new Indexing(db, index, stub);
             service.Drain();
-            var original = db.State();
+            IndexState original = db.State();
             using var reader = new Store(home, false);
             using (index.Pin(original.Generation))
             {
@@ -54,7 +55,7 @@ public class GenerationTests
                 stub.Interrupt = false;
                 using var fault = new SqliteConnection($"Data Source={home.Database};Pooling=false");
                 fault.Open();
-                using var command = fault.CreateCommand();
+                using SqliteCommand command = fault.CreateCommand();
                 command.CommandText = "CREATE TRIGGER full BEFORE UPDATE OF model ON state BEGIN SELECT RAISE(ABORT,'disk full'); END";
                 command.ExecuteNonQuery();
                 Assert.Throws<SqliteException>(() => service.Rebuild(stub.Profile));

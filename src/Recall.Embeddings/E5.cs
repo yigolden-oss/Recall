@@ -1,22 +1,24 @@
 using Microsoft.ML.OnnxRuntime;
+
 using Recall.Core;
+
 using Tokenizers.HuggingFace.Tokenizer;
 
 namespace Recall.Embeddings;
 
 public sealed class E5 : IEncoder, IDisposable
 {
-    private readonly Manifest manifest;
-    private readonly Tokenizer tokenizer;
-    private readonly InferenceSession session;
+    private readonly Manifest _manifest;
+    private readonly Tokenizer _tokenizer;
+    private readonly InferenceSession _session;
     public Profile Profile { get; }
     // See tests/benchmark/calibrate.py for the labeled calibration set.
-    public float MinimumSimilarity => manifest.GraphSha256 == "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff" ? 0.780f : 0.795f;
+    public float MinimumSimilarity => _manifest.GraphSha256 == "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff" ? 0.780f : 0.795f;
 
     internal E5(string directory, Manifest manifest)
     {
-        this.manifest = manifest;
-        Profile = manifest.Profile;
+        _manifest = manifest;
+        Profile = _manifest.Profile;
         OrtEnv.Instance().DisableTelemetryEvents();
         using var options = new SessionOptions
         {
@@ -24,49 +26,60 @@ public sealed class E5 : IEncoder, IDisposable
             InterOpNumThreads = 1,
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
         };
-        tokenizer = Tokenizer.FromFile(Manifest.FileIn(directory, manifest.Tokenizer));
+        _tokenizer = Tokenizer.FromFile(Manifest.FileIn(directory, _manifest.Tokenizer));
         try
         {
             // Loading bytes keeps external tensor paths outside the graph resolution process.
-            session = new InferenceSession(File.ReadAllBytes(Manifest.FileIn(directory, manifest.Graph)), options);
-            if (!session.InputNames.Order().SequenceEqual(manifest.Inputs.Order()) ||
-                !session.OutputMetadata.TryGetValue(manifest.Output, out var node) ||
-                node.ElementType != typeof(float) || node.Dimensions.Length != (manifest.Pooling == "mean" ? 3 : 2) ||
-                node.Dimensions[^1] != manifest.Dimensions)
+            _session = new InferenceSession(File.ReadAllBytes(Manifest.FileIn(directory, _manifest.Graph)), options);
+            if (!_session.InputNames.Order().SequenceEqual(_manifest.Inputs.Order()) ||
+                !_session.OutputMetadata.TryGetValue(_manifest.Output, out NodeMetadata? node) ||
+                node.ElementType != typeof(float) || node.Dimensions.Length != (_manifest.Pooling == "mean" ? 3 : 2) ||
+                node.Dimensions[^1] != _manifest.Dimensions)
+            {
                 throw new InvalidDataException("The ONNX graph does not match its declared inputs, pooling or dimensions.");
+            }
         }
         catch
         {
-            session?.Dispose();
-            tokenizer.Dispose();
+            _session?.Dispose();
+            _tokenizer.Dispose();
             throw;
         }
     }
 
-    public long[] Encode(string text) => tokenizer.Encode(text, true).Single().Ids.Select(x => (long)x).ToArray();
-    public int Count(string text) => tokenizer.Encode(text, true).Single().Ids.Count;
+    public long[] Encode(string text) => [.. _tokenizer.Encode(text, true).Single().Ids.Select(x => (long)x)];
+    public int Count(string text) => _tokenizer.Encode(text, true).Single().Ids.Count;
 
     public float[] Query(string text)
     {
-        var ids = Encode(manifest.QueryPrefix + text);
-        if (ids.Length > manifest.TokenLimit)
+        long[] ids = Encode(_manifest.QueryPrefix + text);
+        if (ids.Length > _manifest.TokenLimit)
+        {
             throw new ArgumentException("Query exceeds the 512-token model budget. Shorten it or use keyword search.");
+        }
+
         return Run([ids])[0];
     }
 
-    public float[][] Passages(Passage[] passages) =>
-        Run(passages.Select(p => Encode(Chunker.Input(Chunker.BudgetHeading(p.Heading, this), p.Text))).ToArray());
+    public float[][] Passages(Passage[] passages)
+        => Run([.. passages.Select(p => Encode(Chunker.Input(Chunker.BudgetHeading(p.Heading, this), p.Text)))]);
 
     private float[][] Run(long[][] rows)
     {
         if (rows.Length == 0)
+        {
             return [];
+        }
+
         int width = rows.Max(x => x.Length);
-        if (width > manifest.TokenLimit)
+        if (width > _manifest.TokenLimit)
+        {
             throw new InvalidDataException("Passage exceeds the 512-token model budget. Rebuild with model use.");
+        }
+
         int size = checked(rows.Length * width);
-        var inputIds = new long[size];
-        var attention = new long[size];
+        long[] inputIds = new long[size];
+        long[] attention = new long[size];
         Array.Fill(inputIds, 1L);
         for (int i = 0; i < rows.Length; i++)
         {
@@ -78,39 +91,52 @@ public sealed class E5 : IEncoder, IDisposable
         using var mask = OrtValue.CreateTensorValueFromMemory(attention, shape);
         using var types = OrtValue.CreateTensorValueFromMemory(new long[size], shape);
         Dictionary<string, OrtValue> inputs = new() { ["input_ids"] = ids, ["attention_mask"] = mask };
-        if (manifest.Inputs.Length == 3)
+        if (_manifest.Inputs.Length == 3)
+        {
             inputs["token_type_ids"] = types;
+        }
+
         using var options = new RunOptions();
-        using var outputs = session.Run(options, inputs, [manifest.Output]);
-        var data = outputs.Single().GetTensorDataAsSpan<float>();
-        int stride = manifest.Pooling == "mean" ? width : 1;
-        if (data.Length != rows.Length * stride * manifest.Dimensions)
+        using IDisposableReadOnlyCollection<OrtValue> outputs = _session.Run(options, inputs, [_manifest.Output]);
+        ReadOnlySpan<float> data = outputs.Single().GetTensorDataAsSpan<float>();
+        int stride = _manifest.Pooling == "mean" ? width : 1;
+        if (data.Length != rows.Length * stride * _manifest.Dimensions)
+        {
             throw new InvalidDataException("Unexpected model output shape.");
-        var result = new float[rows.Length][];
+        }
+
+        float[][] result = new float[rows.Length][];
         for (int i = 0; i < rows.Length; i++)
         {
-            int count = manifest.Pooling == "mean" ? rows[i].Length : 1;
-            var vector = result[i] = new float[manifest.Dimensions];
+            int count = _manifest.Pooling == "mean" ? rows[i].Length : 1;
+            float[] vector = result[i] = new float[_manifest.Dimensions];
             // Only sum positions where our right-padding attention mask is one.
             for (int token = 0; token < count; token++)
             {
-                var slice = data.Slice((i * stride + token) * vector.Length, vector.Length);
+                ReadOnlySpan<float> slice = data.Slice((i * stride + token) * vector.Length, vector.Length);
                 for (int d = 0; d < vector.Length; d++)
+                {
                     vector[d] += slice[d];
+                }
             }
             // The positive mean divisor cancels during L2 normalization.
-            var norm = MathF.Sqrt(vector.Sum(x => x * x));
+            float norm = MathF.Sqrt(vector.Sum(x => x * x));
             if (!float.IsFinite(norm) || norm == 0)
+            {
                 throw new InvalidDataException("Model produced an invalid vector.");
+            }
+
             for (int d = 0; d < vector.Length; d++)
+            {
                 vector[d] /= norm;
+            }
         }
         return result;
     }
 
     public void Dispose()
     {
-        session.Dispose();
-        tokenizer.Dispose();
+        _session.Dispose();
+        _tokenizer.Dispose();
     }
 }

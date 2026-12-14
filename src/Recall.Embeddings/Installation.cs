@@ -11,7 +11,9 @@ public sealed partial class Models
         return Stage(stage =>
         {
             foreach (string file in new[] { "manifest.json", manifest.Graph, manifest.Tokenizer, "LICENSE" })
+            {
                 File.Copy(Manifest.FileIn(folder, file), Path.Combine(stage, file));
+            }
         });
     }
 
@@ -24,7 +26,7 @@ public sealed partial class Models
     public Package Stage(Action<string> populate)
     {
         EnsureDirectory(home.Staging);
-        var stage = Path.Combine(home.Staging, Id.New("install"));
+        string stage = Path.Combine(home.Staging, Id.New("install"));
         EnsureDirectory(stage);
         try
         {
@@ -32,13 +34,21 @@ public sealed partial class Models
             var manifest = Manifest.Read(stage);
             manifest.Verify(stage, Digest);
             if (new FileInfo(Manifest.FileIn(stage, "LICENSE")).Length == 0)
+            {
                 throw new InvalidDataException("A nonempty model LICENSE is required.");
-            foreach (var other in Discover(manifest.Key))
+            }
+
+            foreach (Package other in Discover(manifest.Key))
             {
                 if (other.Error != null || other.Profile != manifest.Profile)
+                {
                     throw new InvalidOperationException("Conflicting revision. Choose a distinct revision or remove the invalid user copy.");
+                }
+
                 if (other.Source == "user")
+                {
                     return other;
+                }
             }
             using (var check = new E5(stage, manifest))
             {
@@ -55,20 +65,25 @@ public sealed partial class Models
         finally
         {
             if (Directory.Exists(stage))
+            {
                 Directory.Delete(stage, true);
+            }
         }
     }
 
     public void Remove(string key, Profile? active)
     {
         ModelKey.Parse(key);
-        var package = Discover(key).SingleOrDefault(x => x.Source == "user") ??
+        Package package = Discover(key).SingleOrDefault(x => x.Source == "user") ??
             throw new ArgumentException("No user copy found. Bundled models are read-only.");
         if (active?.Key == key && (package.Manifest == null || active == package.Profile))
+        {
             throw new InvalidOperationException("Cannot remove the active model. Use a different revision first.");
+        }
+
         Manifest.CheckPath(package.Directory);
         EnsureDirectory(home.Staging);
-        var removed = Path.Combine(home.Staging, Id.New("removed"));
+        string removed = Path.Combine(home.Staging, Id.New("removed"));
         Directory.Move(package.Directory, removed);
         Directory.Delete(removed, true);
     }

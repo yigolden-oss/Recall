@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using Recall.Core;
 using Recall.Extraction;
 using Recall.Search;
@@ -12,16 +13,16 @@ public class RecoveryTests
     [TestMethod]
     public void InterruptedReplaceAndDelete()
     {
-        var temp = Directory.CreateTempSubdirectory();
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
         try
         {
             var home = new Workspace(temp.FullName);
             var index = new Corpus(home);
-            var file = Path.Combine(home.Home, "guide.md");
+            string file = Path.Combine(home.Home, "guide.md");
             string id;
             using (var db = new Store(home, true))
             {
-                var collection = db.CreateCollection("work");
+                Collection collection = db.CreateCollection("work");
                 id = collection.Id;
                 var ingestion = new Ingestion(db, new Extractor());
                 File.WriteAllText(file, "# Timeout\nOldval");
@@ -34,7 +35,7 @@ public class RecoveryTests
             }
             using (var db = new Store(home, true))
             {
-                var old = new Retrieval(db, index).Search([id], "Oldval");
+                SearchResult old = new Retrieval(db, index).Search([id], "Oldval");
                 Assert.IsTrue(old.Incomplete);
                 Assert.IsEmpty(old.Results);
                 string document = db.Pending().Single().DocumentId;
@@ -52,7 +53,7 @@ public class RecoveryTests
                 var indexing = new Indexing(db, index);
                 var retrieval = new Retrieval(db, index);
                 indexing.Drain();
-                var hit = retrieval.Search([id], "Newval").Results.Single();
+                Citation hit = retrieval.Search([id], "Newval").Results.Single();
                 Assert.AreEqual(2, hit.Revision);
                 Assert.AreEqual("Timeout", hit.Heading);
                 File.Delete(file);
@@ -78,20 +79,23 @@ public class RecoveryTests
     [TestMethod]
     public void ScopeBeforeRanking()
     {
-        var temp = Directory.CreateTempSubdirectory();
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
         try
         {
             var home = new Workspace(temp.FullName);
             var index = new Corpus(home);
             using var db = new Store(home, true);
-            var a = db.CreateCollection("a");
-            var b = db.CreateCollection("b");
-            var dir = temp.CreateSubdirectory("outside");
+            Collection a = db.CreateCollection("a");
+            Collection b = db.CreateCollection("b");
+            DirectoryInfo dir = temp.CreateSubdirectory("outside");
             for (int i = 0; i < 101; i++)
+            {
                 File.WriteAllText(Path.Combine(dir.FullName, $"{i}.txt"), "zircon");
+            }
+
             var ingestion = new Ingestion(db, new Extractor());
             ingestion.Add(a, dir.FullName);
-            var file = Path.Combine(home.Home, "engine.txt");
+            string file = Path.Combine(home.Home, "engine.txt");
             File.WriteAllText(file, "zircon is a mineral");
             ingestion.Add(b, file);
             new Indexing(db, index).Drain();

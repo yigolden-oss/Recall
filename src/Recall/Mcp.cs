@@ -1,10 +1,12 @@
 using System.CommandLine;
 using System.Text.Json;
+
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+
 using Recall.Core;
-using Recall.Search;
 using Recall.Embeddings;
+using Recall.Search;
 using Recall.Sqlite;
 
 namespace Recall;
@@ -34,7 +36,9 @@ internal static class Mcp
                         {
                             // The SDK can dispatch calls concurrently. One session owns one SQLite connection.
                             lock (session)
+                            {
                                 return ValueTask.FromResult(Call(session, request.Params!));
+                            }
                         }
                     }
                 };
@@ -88,16 +92,19 @@ internal static class Mcp
     {
         try
         {
-            var args = request.Arguments ?? new Dictionary<string, JsonElement>();
-            var tool = Tools.SingleOrDefault(t => t.Name == request.Name) ?? throw new ArgumentException("Unknown tool.");
-            var properties = tool.InputSchema.GetProperty("properties");
+            IDictionary<string, JsonElement> args = request.Arguments ?? new Dictionary<string, JsonElement>();
+            Tool tool = Tools.SingleOrDefault(t => t.Name == request.Name) ?? throw new ArgumentException("Unknown tool.");
+            JsonElement properties = tool.InputSchema.GetProperty("properties");
             if (args.Keys.Any(k => !properties.TryGetProperty(k, out _)))
+            {
                 throw new ArgumentException("Unexpected argument.");
-            string Required(string name) => args.TryGetValue(name, out var v) && v.GetString() is string value
+            }
+
+            string Required(string name) => args.TryGetValue(name, out JsonElement v) && v.GetString() is string value
                 ? value : throw new ArgumentException($"Supply {name}.");
-            int Number(string name, int fallback) => args.TryGetValue(name, out var v) ? v.GetInt32() : fallback;
-            string[]? subset = args.TryGetValue("collections", out var names)
-                ? names.EnumerateArray().Select(e => e.GetString() ?? "").ToArray() : null;
+            int Number(string name, int fallback) => args.TryGetValue(name, out JsonElement v) ? v.GetInt32() : fallback;
+            string[]? subset = args.TryGetValue("collections", out JsonElement names)
+                ? [.. names.EnumerateArray().Select(e => e.GetString() ?? "")] : null;
             object result = request.Name switch
             {
                 "list_collections" => session.Collections(),
@@ -107,7 +114,7 @@ internal static class Mcp
                 "get_chunk" => session.Chunk(Required("chunkId"), Number("neighbors", 0)),
                 _ => throw new ArgumentException("Unknown tool.")
             };
-            var json = JsonSerializer.SerializeToElement(result, result.GetType(), Output.Default);
+            JsonElement json = JsonSerializer.SerializeToElement(result, result.GetType(), Output.Default);
             return new CallToolResult
             {
                 Content = [new TextContentBlock { Text = json.GetRawText() }],

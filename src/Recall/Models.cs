@@ -1,6 +1,7 @@
 using System.CommandLine;
-using Recall.Embeddings;
+
 using Recall.Core;
+using Recall.Embeddings;
 using Recall.Search;
 
 namespace Recall;
@@ -29,12 +30,17 @@ internal static partial class Program
         var use = new Command("use", "Rebuild all collections offline and activate a model") { key };
         use.SetAction(p => Run(true, (store, models) =>
         {
-            var package = models.Find(p.GetRequiredValue(key));
+            Package package = models.Find(p.GetRequiredValue(key));
             new Indexing(store, new Corpus(store.Home), models).Rebuild(package.Profile);
             if (p.GetValue(Json))
+            {
                 WriteJson(models.List(store.State(), package.Key));
+            }
             else
+            {
                 Console.WriteLine($"Active: {package.Key} ({package.Profile.Fingerprint})");
+            }
+
             return 0;
         }));
         group.Add(use);
@@ -48,29 +54,43 @@ internal static partial class Program
 
     private static int Install(ParseResult p, Func<Models, Package> action) => Run(true, (store, models) =>
     {
-        var package = action(models);
+        Package package = action(models);
         if (p.GetValue(Json))
+        {
             WriteJson(models.List(store.State(), package.Key));
+        }
         else
+        {
             Console.WriteLine($"Installed {package.Key}. Run recall model use {package.Key} to activate.");
+        }
+
         return 0;
     });
 
     private static int ShowModels(ParseResult p, string? key) => Run(false, (store, models) =>
     {
-        var items = models.List(store.State(), key);
+        ModelInfo[] items = models.List(store.State(), key);
         if (p.GetValue(Json))
+        {
             WriteJson(items);
+        }
         else
         {
             if (items.Length == 0)
-                Console.WriteLine("No models installed. Keyword search is available.");
-            foreach (var item in items)
             {
-                Console.WriteLine($"{item.Key}\t{item.Source}\t{item.Dimensions} dimensions\t{(item.Active ? "active" : "inactive")}\t{item.IndexStatus}");
+                Console.WriteLine("No models installed. Keyword search is available.");
+            }
+
+            foreach (ModelInfo item in items)
+            {
+                string dimensions = item.Dimensions is { } n ? $"{n} dimensions" : "unknown dimensions";
+                string status = item.Active ? $"active, index {item.IndexStatus}" : "inactive";
+                Console.WriteLine($"{item.Key}\t{item.Source}\t{dimensions}\t{status}");
                 Console.WriteLine($"  {item.Validation}  {item.Fingerprint}");
                 if (key != null)
+                {
                     Console.WriteLine($"  {item.Directory}\n  adapter: {item.Manifest?.Adapter}, compatible: {item.Compatible}");
+                }
             }
         }
         return 0;

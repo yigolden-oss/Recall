@@ -9,13 +9,13 @@ internal static class Download
 
     public static Package Install(Models models, string key)
     {
-        var graph = key switch
+        string graph = key switch
         {
             "multilingual-e5-small@int8-v1" => "onnx/model_int8.onnx",
             "multilingual-e5-small@fp32-v1" => "onnx/model.onnx",
             _ => throw new ArgumentException("Catalog revisions: multilingual-e5-small@int8-v1, multilingual-e5-small@fp32-v1.")
         };
-        var revision = ModelKey.Parse(key).Revision;
+        string revision = ModelKey.Parse(key).Revision;
         return models.Stage(stage =>
         {
             CopyResource(revision + ".json", Path.Combine(stage, "manifest.json"));
@@ -29,9 +29,9 @@ internal static class Download
 
     private static void CopyResource(string name, string path)
     {
-        using var resource = typeof(Download).Assembly.GetManifestResourceStream("catalog/" + name)
+        using Stream resource = typeof(Download).Assembly.GetManifestResourceStream("catalog/" + name)
             ?? throw new FileNotFoundException($"Missing catalog resource {name}.");
-        using var output = File.Create(path);
+        using FileStream output = File.Create(path);
         resource.CopyTo(output);
     }
 
@@ -39,10 +39,10 @@ internal static class Download
     {
         Console.Error.WriteLine($"Downloading {relative}…");
         using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + relative);
-        using var response = client.Send(request, HttpCompletionOption.ResponseHeadersRead);
+        using HttpResponseMessage response = client.Send(request, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
-        using var input = response.Content.ReadAsStream();
-        using var output = File.Create(destination);
+        using Stream input = response.Content.ReadAsStream();
+        using FileStream output = File.Create(destination);
         input.CopyTo(output);
     }
 }

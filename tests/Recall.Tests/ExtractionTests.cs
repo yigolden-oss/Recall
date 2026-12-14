@@ -1,5 +1,7 @@
 using System.Text;
+
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using Recall.Core;
 using Recall.Extraction;
 
@@ -8,20 +10,23 @@ namespace Recall.Tests;
 [TestClass]
 public class ExtractionTests
 {
-    private readonly Extractor extractor = new();
+    private readonly Extractor _extractor = new();
 
-    private Extracted Pdf(string name) => extractor.Read(name, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name)));
+    private Extracted Pdf(string name) => _extractor.Read(name, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name)));
 
     [TestMethod]
     public void PagesAndColumns()
     {
-        var pdf = Pdf("pages.pdf");
+        Extracted pdf = Pdf("pages.pdf");
         Assert.HasCount(3, pdf.Sections);
         Assert.AreEqual(pdf.Sections[1].Start, pdf.Sections[1].End);
-        var chunks = Chunker.Split(pdf).ToArray();
+        Passage[] chunks = [.. Chunker.Split(pdf)];
         CollectionAssert.AreEqual(new int?[] { 1, 3 }, chunks.Select(x => x.Page).ToArray());
         foreach (string part in new[] { "Left first", "Left second", "Right first", "Right second" })
+        {
             StringAssert.Contains(chunks[0].Text, part);
+        }
+
         StringAssert.Contains(chunks[1].Text, "café");
         StringAssert.Contains(chunks[1].Text, "中文");
         StringAssert.Contains(Assert.Throws<InvalidDataException>(() => Pdf("image.pdf")).Message, "OCR");
@@ -31,9 +36,9 @@ public class ExtractionTests
     public void ReproducibleMarkdownRanges()
     {
         string markdown = "# Root\r\nIntro\r\n\r\n## 例\r\n```csharp\n" + string.Concat(Enumerable.Repeat("🦀 long code;\n", 500)) + "```\n";
-        var extracted = extractor.Read("file.MD", Encoding.UTF8.GetBytes(markdown));
+        Extracted extracted = _extractor.Read("file.MD", Encoding.UTF8.GetBytes(markdown));
         Assert.AreEqual(markdown, extracted.Text);
-        var chunks = Chunker.Split(extracted).ToArray();
+        Passage[] chunks = [.. Chunker.Split(extracted)];
         CollectionAssert.AreEqual(chunks, Chunker.Split(extracted).ToArray());
         Assert.IsTrue(chunks.Length > 3);
         Assert.AreEqual("Root", chunks[0].Heading);
@@ -41,7 +46,7 @@ public class ExtractionTests
         Assert.AreEqual(4, chunks[1].FirstLine);
         Assert.AreEqual("Root / 例", chunks[^1].Heading);
         Assert.IsTrue(chunks[^1].Start < chunks[^2].End);
-        foreach (var c in chunks)
+        foreach (Passage? c in chunks)
         {
             Assert.AreEqual(markdown[c.Start..c.End], c.Text);
             Assert.AreEqual(c.Text, Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(c.Text)));
@@ -52,12 +57,12 @@ public class ExtractionTests
     public void PreservesWholeCodeAndUnicode()
     {
         string code = "```\nline 1\n\nline 2\n```";
-        var doc = extractor.Read("test.md", Encoding.UTF8.GetBytes(new string('a', 1580) + "\n\n" + code));
+        Extracted doc = _extractor.Read("test.md", Encoding.UTF8.GetBytes(new string('a', 1580) + "\n\n" + code));
         Assert.AreEqual(code, Chunker.Split(doc).Last().Text);
-        var text = extractor.Read("test.txt", Encoding.UTF8.GetBytes("🌊海\r\n\r\n" + new string('雲', 3200)));
+        Extracted text = _extractor.Read("test.txt", Encoding.UTF8.GetBytes("🌊海\r\n\r\n" + new string('雲', 3200)));
         var chunks = Chunker.Split(text).ToList();
         Assert.AreEqual(3, chunks[^1].LastLine);
         Assert.AreEqual(text.Text.Length, chunks[^1].End);
-        Assert.Throws<DecoderFallbackException>(() => extractor.Read("bad.txt", [0xff, 0x80]));
+        Assert.Throws<DecoderFallbackException>(() => _extractor.Read("bad.txt", [0xff, 0x80]));
     }
 }

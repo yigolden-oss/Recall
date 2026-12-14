@@ -1,13 +1,15 @@
 using System.Text.Json;
+
 using Microsoft.Data.Sqlite;
+
 using Recall.Core;
 
 namespace Recall.Sqlite;
 
 public sealed partial class Store
 {
-    public Operation[] Pending() => Query("SELECT sequence,collection,document,revision,deleted FROM pending ORDER BY sequence",
-        r => new Operation(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4))).ToArray();
+    public Operation[] Pending() => [.. Query("SELECT sequence,collection,document,revision,deleted FROM pending ORDER BY sequence",
+        r => new Operation(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4)))];
 
     public int ChunkCount() => One("SELECT count(*) FROM chunks", r => r.GetInt32(0));
 
@@ -19,39 +21,48 @@ public sealed partial class Store
     private static Record ReadRecord(SqliteDataReader r) => new(ReadDocument(r), new Chunk(r.GetString(9), r.GetInt32(10),
         new Passage(r.GetInt32(11), r.GetInt32(12), Optional(r, 13), Number(r, 14), Number(r, 15), Number(r, 16), r.GetString(17))));
 
-    public Record[] Records(string documentId) =>
-        Query(SelectRecords + "d.id=$id ORDER BY k.ordinal", ReadRecord, ("$id", documentId)).ToArray();
+    public Record[] Records(string documentId)
+        => [.. Query(SelectRecords + "d.id=$id ORDER BY k.ordinal", ReadRecord, ("$id", documentId))];
 
-    public HashSet<string> CurrentChunks(string[] scope, string[] ids) =>
-        Query("SELECT k.id" + FromDocuments + """
+    public HashSet<string> CurrentChunks(string[] scope, string[] ids)
+        => Query("SELECT k.id" + FromDocuments + """
              JOIN chunks k ON k.document=d.id AND k.revision=d.revision
              WHERE k.id IN (SELECT value FROM json_each($ids)) AND
             """ + Scope, r => r.GetString(0), Allowed(scope),
             ("$ids", JsonSerializer.Serialize(ids, StorageJson.Default.StringArray))).ToHashSet(StringComparer.Ordinal);
 
-    public Citation[] Citations(string[] scope, string[] chunks) =>
-        Query(SelectRecords + Scope + " AND k.id IN (SELECT value FROM json_each($ids))", r => Citation.From(ReadRecord(r)),
-            Allowed(scope), ("$ids", JsonSerializer.Serialize(chunks, StorageJson.Default.StringArray))).ToArray();
+    public Citation[] Citations(string[] scope, string[] chunks)
+        => [.. Query(SelectRecords + Scope + " AND k.id IN (SELECT value FROM json_each($ids))", r => Citation.From(ReadRecord(r)),
+            Allowed(scope), ("$ids", JsonSerializer.Serialize(chunks, StorageJson.Default.StringArray)))];
 
-    public Citation[] Neighbors(string[] scope, string id, int count) =>
-        Query(SelectRecords + Scope + """
+    public Citation[] Neighbors(string[] scope, string id, int count)
+        => [.. Query(SelectRecords + Scope + """
             AND k.document=(SELECT document FROM chunks WHERE id=$id)
             AND k.ordinal BETWEEN (SELECT ordinal-$n FROM chunks WHERE id=$id AND revision=d.revision)
                               AND (SELECT ordinal+$n FROM chunks WHERE id=$id AND revision=d.revision)
             ORDER BY k.ordinal
-            """, r => Citation.From(ReadRecord(r)), Allowed(scope), ("$id", id), ("$n", count)).ToArray();
+            """, r => Citation.From(ReadRecord(r)), Allowed(scope), ("$id", id), ("$n", count))];
 
-    public DocumentRange? Range(string[] scope, string id, int offset, int length) =>
-        Query("SELECT " + Columns + ",d.text" + FromDocuments + " WHERE d.id=$id AND " + Scope, r =>
+    public DocumentRange? Range(string[] scope, string id, int offset, int length)
+        => Query("SELECT " + Columns + ",d.text" + FromDocuments + " WHERE d.id=$id AND " + Scope, r =>
         {
-            var text = r.GetString(9);
+            string text = r.GetString(9);
             if (offset > text.Length || (offset < text.Length && char.IsLowSurrogate(text[offset])))
+            {
                 throw new ArgumentException("Offset must be a character boundary inside the document.");
+            }
+
             int end = offset + Math.Min(text.Length - offset, length);
             if (end < text.Length && char.IsLowSurrogate(text[end]))
+            {
                 end--;
+            }
+
             if (end == offset && offset < text.Length)
+            {
                 throw new ArgumentException("Increase length to fit the next character.");
+            }
+
             return new DocumentRange(ReadDocument(r), offset, end - offset, text.Length, text[offset..end]);
         }, ("$id", id), Allowed(scope)).SingleOrDefault();
 
@@ -61,8 +72,8 @@ public sealed partial class Store
         Execute("DELETE FROM pending WHERE sequence<=$sequence", ("$sequence", sequence));
     });
 
-    public Stored Load(string documentId) =>
-        One("SELECT " + Columns + ",d.text,d.locations" + FromDocuments + " WHERE d.id=$id", r =>
+    public Stored Load(string documentId)
+        => One("SELECT " + Columns + ",d.text,d.locations" + FromDocuments + " WHERE d.id=$id", r =>
             new Stored(ReadDocument(r), new Extracted(r.GetString(9),
                 JsonSerializer.Deserialize(r.GetString(10), StorageJson.Default.SectionArray)!)), ("$id", documentId));
 
@@ -82,9 +93,9 @@ public sealed partial class Store
         ReplaceChunks(document, chunks, staging: true);
     }
 
-    public Record[] StagedRecords(string documentId) =>
-        Query(SelectRecords.Replace("JOIN chunks", "JOIN staged_chunks") + "d.id=$id ORDER BY k.ordinal",
-            ReadRecord, ("$id", documentId)).ToArray();
+    public Record[] StagedRecords(string documentId)
+        => [.. Query(SelectRecords.Replace("JOIN chunks", "JOIN staged_chunks") + "d.id=$id ORDER BY k.ordinal",
+            ReadRecord, ("$id", documentId))];
 
     public int StagedCount() => One("SELECT count(*) FROM staged_chunks", r => r.GetInt32(0));
 

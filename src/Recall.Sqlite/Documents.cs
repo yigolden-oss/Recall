@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Microsoft.Data.Sqlite;
+
 using Recall.Core;
 
 namespace Recall.Sqlite;
@@ -15,8 +17,8 @@ public sealed partial class Store
         INSERT INTO sources(id,collection,root,folder) VALUES($s,$c,$root,$folder) ON CONFLICT(id) DO NOTHING
         """, ("$s", source.Id), ("$c", collectionId), ("$root", source.Root), ("$folder", source.Folder));
 
-    public void ScanStatus(Source source, string status) =>
-        Execute("UPDATE sources SET status=$status WHERE id=$id AND status IS NOT $status", ("$status", status), ("$id", source.Id));
+    public void ScanStatus(Source source, string status)
+        => Execute("UPDATE sources SET status=$status WHERE id=$id AND status IS NOT $status", ("$status", status), ("$id", source.Id));
 
     private const string Columns = "c.id,c.name,d.id,d.source,d.path,d.title,d.revision,d.hash,d.processing";
     private const string FromDocuments = " FROM documents d JOIN collections c ON c.id=d.collection ";
@@ -26,13 +28,13 @@ public sealed partial class Store
     private static Document ReadDocument(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
         r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetString(7), r.GetString(8));
 
-    public Document[] Documents(string[] scope, int offset = 0, int limit = int.MaxValue) =>
-        Query("SELECT " + Columns + FromDocuments + " WHERE " + Scope + " ORDER BY c.name,d.path,d.id LIMIT $limit OFFSET $offset",
-            ReadDocument, Allowed(scope), ("$limit", limit), ("$offset", offset)).ToArray();
+    public Document[] Documents(string[] scope, int offset = 0, int limit = int.MaxValue)
+        => [.. Query("SELECT " + Columns + FromDocuments + " WHERE " + Scope + " ORDER BY c.name,d.path,d.id LIMIT $limit OFFSET $offset",
+            ReadDocument, Allowed(scope), ("$limit", limit), ("$offset", offset))];
 
     public void Save(Source source, Stored stored, Chunk[] chunks) => Transaction(() =>
     {
-        var d = stored.Document;
+        Document d = stored.Document;
         Register(d.CollectionId, source);
         Execute("""
             INSERT INTO documents VALUES($id,$c,$s,$path,$title,$hash,$processing,$rev,$text,$locations)
@@ -50,10 +52,13 @@ public sealed partial class Store
     {
         string table = staging ? "staged_chunks" : "chunks";
         if (!staging)
-            Execute("DELETE FROM chunks WHERE document=$id", ("$id", d.DocumentId));
-        foreach (var chunk in chunks)
         {
-            var p = chunk.Passage;
+            Execute("DELETE FROM chunks WHERE document=$id", ("$id", d.DocumentId));
+        }
+
+        foreach (Chunk chunk in chunks)
+        {
+            Passage p = chunk.Passage;
             Execute($"INSERT INTO {table} VALUES($id,$d,$r,$i,$h,$start,$end,$page,$first,$last,$text)",
                 ("$id", chunk.Id), ("$d", d.DocumentId), ("$r", d.Revision), ("$i", chunk.Ordinal), ("$h", p.Heading),
                 ("$start", p.Start), ("$end", p.End), ("$page", p.Page), ("$first", p.FirstLine), ("$last", p.LastLine), ("$text", p.Text));
@@ -67,7 +72,10 @@ public sealed partial class Store
             SELECT collection,id,revision,1 FROM documents WHERE collection=$c AND id=$id
             """, ("$c", collectionId), ("$id", id));
         if (One("SELECT changes()", r => r.GetInt32(0)) == 0)
+        {
             throw new ArgumentException("Document not found.");
+        }
+
         Execute("DELETE FROM documents WHERE collection=$c AND id=$id", ("$c", collectionId), ("$id", id));
         Execute("""
             DELETE FROM sources WHERE collection=$c AND folder=0 AND NOT EXISTS(SELECT 1 FROM documents d WHERE d.source=sources.id)

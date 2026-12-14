@@ -40,15 +40,21 @@ public interface IStore
 
 public static class Collections
 {
-    public static Collection Require(this IStore store, string name) =>
-        store.Collections().SingleOrDefault(x => x.Name == name) ?? throw new ArgumentException($"Unknown collection '{name}'.");
+    public static Collection Require(this IStore store, string name)
+        => store.Collections().SingleOrDefault(x => x.Name == name) ?? throw new ArgumentException($"Unknown collection '{name}'.");
 
     public static Collection CreateCollection(this IStore store, string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name.Any(char.IsControl))
+        {
             throw new ArgumentException("Provide a nonempty collection name without surrounding whitespace or control characters.");
+        }
+
         if (store.Collections().Any(x => x.Name == name))
+        {
             throw new ArgumentException($"Collection '{name}' already exists.");
+        }
+
         store.Create(name);
         return store.Require(name);
     }

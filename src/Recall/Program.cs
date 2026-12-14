@@ -1,10 +1,11 @@
 using System.CommandLine;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Recall.Core;
-using Recall.Sqlite;
-using Recall.Search;
 using Recall.Embeddings;
+using Recall.Search;
+using Recall.Sqlite;
 
 namespace Recall;
 
@@ -35,12 +36,19 @@ internal static partial class Program
         var list = new Command("list", "List collections and indexing status");
         list.SetAction(p => Run(false, store =>
         {
-            var items = store.Collections();
+            Collection[] items = store.Collections();
             if (p.GetValue(Json))
+            {
                 WriteJson(items);
+            }
             else
-                foreach (var item in items)
+            {
+                foreach (Collection item in items)
+                {
                     Print(p, item);
+                }
+            }
+
             return 0;
         }));
         var info = new Command("info", "Show collection and sources") { name };
@@ -53,12 +61,14 @@ internal static partial class Program
         var remove = new Command("remove", "Delete stored documents and their collection, leaving sources intact") { name, yes };
         remove.SetAction(p => Run(true, store =>
         {
-            var collection = store.Require(p.GetRequiredValue(name));
+            Collection collection = store.Require(p.GetRequiredValue(name));
             if (!p.GetValue(yes))
             {
                 Console.Error.Write($"Remove '{collection.Name}' and {collection.Documents} stored documents? [y/N] ");
                 if (Console.ReadLine()?.Trim().ToLowerInvariant() is not ("y" or "yes"))
+                {
                     throw new OperationCanceledException("Removal cancelled.");
+                }
             }
             store.Remove(collection);
             return 0;
@@ -85,14 +95,17 @@ internal static partial class Program
         try
         {
             var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
-            using var writer = write ? home.LockWriter() : null;
-            using var guard = dryRun && File.Exists(home.Database)
+            using IDisposable? writer = write ? home.LockWriter() : null;
+            using FileStream? guard = dryRun && File.Exists(home.Database)
                 ? Workspace.OpenLock(Path.Combine(home.Home, "writer.lock"), false, false) : null;
             using var models = new Models(home);
             using var store = new Store(home, write, write ? models.Initial : null, snapshot: dryRun);
-            var status = action(store, models);
+            int status = action(store, models);
             if (write)
+            {
                 new Indexing(store, new Corpus(home), models).Drain();
+            }
+
             if (write && store.State().Pending != 0)
             {
                 Console.Error.WriteLine("Indexing incomplete.");
@@ -110,12 +123,16 @@ internal static partial class Program
     private static void Print(ParseResult p, Collection item)
     {
         if (p.GetValue(Json))
+        {
             WriteJson(item);
+        }
         else
         {
             Console.WriteLine($"{item.Name}\t{item.Id}\t{item.Documents} documents\t{(item.Pending == 0 ? "indexed" : $"{item.Pending} pending")}");
-            foreach (var source in item.Sources)
+            foreach (Source source in item.Sources)
+            {
                 Console.WriteLine($"  {source.Id}\t{source.Root}\t{source.ScanStatus}");
+            }
         }
     }
 

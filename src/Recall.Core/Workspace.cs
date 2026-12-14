@@ -12,14 +12,20 @@ public sealed record Workspace(string Home)
     {
         if (value is null)
         {
-            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
             if (string.IsNullOrEmpty(local))
+            {
                 throw new InvalidOperationException("Local application data unavailable. Set RECALL_HOME to an absolute directory.");
+            }
+
             value = Path.Combine(local, "Recall");
         }
 
         if (!Path.IsPathFullyQualified(value))
+        {
             throw new ArgumentException("RECALL_HOME must be an absolute path.");
+        }
+
         return new Workspace(Path.GetFullPath(value));
     }
 
@@ -31,7 +37,7 @@ public sealed record Workspace(string Home)
 
     public static FileStream OpenLock(string path, bool exclusive, bool create = true)
     {
-        var start = Environment.TickCount64;
+        long start = Environment.TickCount64;
         while (true)
         {
             try

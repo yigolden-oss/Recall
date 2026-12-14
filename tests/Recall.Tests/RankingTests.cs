@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using Recall.Core;
 using Recall.Extraction;
 using Recall.Search;
@@ -12,23 +13,26 @@ public class RankingTests
     [TestMethod]
     public void IncrementalVectorCoverageSurvivesBatchesAndMerges()
     {
-        var temp = Directory.CreateTempSubdirectory();
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
         try
         {
             var home = new Workspace(temp.FullName);
             var index = new Corpus(home);
             var encoder = new Encoder();
             using var db = new Store(home, true, () => (encoder.Profile, null));
-            var a = db.CreateCollection("a");
+            Collection a = db.CreateCollection("a");
             var ingestion = new Ingestion(db, new Extractor(), encoder);
-            var folder = temp.CreateSubdirectory("manuals");
-            var file = Path.Combine(folder.FullName, "first.txt");
+            DirectoryInfo folder = temp.CreateSubdirectory("manuals");
+            string file = Path.Combine(folder.FullName, "first.txt");
             File.WriteAllText(file, "eligible");
             ingestion.Add(a, folder.FullName);
             var service = new Indexing(db, index, encoder);
             service.Drain();
             for (int i = 0; i < 260; i++)
+            {
                 File.WriteAllText(Path.Combine(folder.FullName, $"doc{i}.txt"), "outside");
+            }
+
             a = db.Require("a");
             Assert.AreEqual(260, ingestion.Sync(a, false, false).Added);
             service.Drain();
@@ -39,10 +43,12 @@ public class RankingTests
                 File.WriteAllText(file, visible ? "eligible" : "unrelated");
                 ingestion.Update(a, file);
                 service.Drain();
-                var result = retrieval.Search([a.Id], "query", "semantic", 500);
+                SearchResult result = retrieval.Search([a.Id], "query", "semantic", 500);
                 Assert.HasCount(visible ? 261 : 260, result.Results);
                 if (visible)
+                {
                     Assert.AreEqual("eligible", result.Results[^1].Content);
+                }
             }
         }
         finally
@@ -64,13 +70,13 @@ public class RankingTests
             return [1f, .. new float[383]];
         }
 
-        public float[][] Passages(Passage[] passages) => passages.Select(x =>
+        public float[][] Passages(Passage[] passages) => [.. passages.Select(x =>
         {
-            var v = new float[384];
+            float[] v = new float[384];
             v[0] = x.Text == "outside" ? 1f : x.Text == "eligible" ? 0.8f : 0f;
             v[1] = MathF.Sqrt(1 - v[0] * v[0]);
             return v;
-        }).ToArray();
+        })];
     }
 
     [TestMethod]
@@ -83,18 +89,21 @@ public class RankingTests
     [TestMethod]
     public void SemanticAndHybridArePrefiltered()
     {
-        var temp = Directory.CreateTempSubdirectory();
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
         try
         {
             var home = new Workspace(temp.FullName);
             var index = new Corpus(home);
             using var db = new Store(home, true);
-            var a = db.CreateCollection("a");
-            var b = db.CreateCollection("b");
-            var dir = temp.CreateSubdirectory("outside");
+            Collection a = db.CreateCollection("a");
+            Collection b = db.CreateCollection("b");
+            DirectoryInfo dir = temp.CreateSubdirectory("outside");
             for (int i = 0; i < 105; i++)
+            {
                 File.WriteAllText(Path.Combine(dir.FullName, $"{i}.txt"), "outside");
-            var inside = temp.CreateSubdirectory("inside");
+            }
+
+            DirectoryInfo inside = temp.CreateSubdirectory("inside");
             File.WriteAllText(Path.Combine(inside.FullName, "a.txt"), "eligible");
             File.WriteAllText(Path.Combine(inside.FullName, "b.txt"), "unrelated");
             var ingestion = new Ingestion(db, new Extractor());
@@ -105,17 +114,17 @@ public class RankingTests
             var service = new Retrieval(db, index, encoder);
             indexing.Rebuild(encoder.Profile);
             encoder.Calls = 0;
-            var eligible = service.Search([b.Id], "anything", "semantic", 1);
+            SearchResult eligible = service.Search([b.Id], "anything", "semantic", 1);
             Assert.AreEqual("eligible", eligible.Results.Single().Content);
             Assert.AreEqual(1, encoder.Calls);
-            var hybrid = service.Search([b.Id], "anything");
+            SearchResult hybrid = service.Search([b.Id], "anything");
             Assert.AreEqual("hybrid", hybrid.Mode);
             Assert.AreEqual(2, encoder.Calls);
             Assert.AreEqual(eligible.Results.Single(), hybrid.Results.Single());
-            var all = service.Search([a.Id, b.Id], "anything", "semantic", 150);
+            SearchResult all = service.Search([a.Id, b.Id], "anything", "semantic", 150);
             Assert.HasCount(106, all.Results);
             Assert.AreEqual("eligible", all.Results[^1].Content);
-            var ids = all.Results[..105].Select(x => x.ChunkId).ToArray();
+            string[] ids = [.. all.Results[..105].Select(x => x.ChunkId)];
             CollectionAssert.AreEqual(ids.Order(StringComparer.Ordinal).ToArray(), ids);
             Assert.AreEqual(ids[0], service.Search([a.Id], "anything", limit: 1).Results.Single().ChunkId);
             var missing = new Retrieval(db, index);

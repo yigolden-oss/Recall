@@ -1,4 +1,5 @@
 using System.CommandLine;
+
 using Recall.Core;
 using Recall.Search;
 
@@ -16,16 +17,21 @@ internal static partial class Program
         search.SetAction(p => Run(false, (store, models) =>
         {
             var service = new Retrieval(store, new Corpus(store.Home), models);
-            var result = service.Search([store.Require(p.GetRequiredValue(name)).Id],
+            SearchResult result = service.Search([store.Require(p.GetRequiredValue(name)).Id],
                 p.GetRequiredValue(query), p.GetValue(mode), p.GetValue(limit));
             if (p.GetValue(Json))
+            {
                 WriteJson(result);
+            }
             else
             {
                 Console.WriteLine($"{result.Mode} {result.Reason}");
                 if (result.Incomplete)
+                {
                     Console.Error.WriteLine("Indexing incomplete. Run recall collection reindex <name>.");
-                foreach (var c in result.Results)
+                }
+
+                foreach (Citation c in result.Results)
                 {
                     string location = c.Page == null ? $"lines {c.FirstLine}–{c.LastLine}" : $"page {c.Page}";
                     Console.WriteLine($"{c.Path} ({location}) {c.Heading} [{c.DocumentId} {c.ChunkId}]\n{c.Content}\n");

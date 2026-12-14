@@ -1,5 +1,7 @@
 using System.Globalization;
+
 using Recall.Core;
+
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
@@ -9,6 +11,7 @@ using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
 
@@ -29,11 +32,16 @@ public sealed class Corpus(Workspace home) : IIndex
         foreach (string path in Directory.EnumerateDirectories(home.Indexes, "generation_*"))
         {
             if (Path.GetFileName(path) == generation)
+            {
                 continue;
+            }
+
             try
             {
                 // A shared lease held by a query prevents retirement. Retry at a later publication.
-                using (new FileStream(Path.Combine(path, "lease"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { }
+                using (new FileStream(Path.Combine(path, "lease"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                {
+                }
                 Directory.Delete(path, recursive: true);
             }
             catch (IOException) { }
@@ -46,9 +54,12 @@ public sealed class Corpus(Workspace home) : IIndex
         // Prepare the entire bounded incremental batch, including inference, before
         // acquiring a lease. Fresh generations have no readers and can stream.
         if (!fresh)
-            changes = changes.ToArray();
+        {
+            changes = [.. changes];
+        }
+
         Directory.CreateDirectory(Folder(generation));
-        using var lease = Workspace.OpenLock(Lease(generation), true);
+        using FileStream lease = Workspace.OpenLock(Lease(generation), true);
         using var directory = new MMapDirectory(Folder(generation));
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
@@ -61,14 +72,19 @@ public sealed class Corpus(Workspace home) : IIndex
                 // LeanCorpus applies a queued term deletion to additions in the same commit.
                 // Commit deletes first under the exclusive lease. SQLite still owns the pending
                 // operations if the process stops at either boundary.
-                foreach (var change in changes)
+                foreach (Replacement change in changes)
+                {
                     writer.DeleteDocuments(new TermQuery("document", change.DocumentId));
+                }
+
                 writer.Commit();
             }
-            foreach (var change in changes)
+            foreach (Replacement change in changes)
             {
-                foreach (var record in change.Records)
+                foreach (Record record in change.Records)
+                {
                     writer.AddDocument(ToDocument(record));
+                }
             }
             writer.Commit();
             // This writer lives for one command. LeanCorpus publishes completed
@@ -77,16 +93,21 @@ public sealed class Corpus(Workspace home) : IIndex
             writer.Commit();
         }
         if (expected == null)
+        {
             return;
+        }
+
         using var reader = new IndexSearcher(directory);
         if (reader.Count(new MatchAllDocsQuery()) != expected)
+        {
             throw new InvalidDataException("Index coverage mismatch. Run recall collection reindex <name>.");
+        }
     }
 
     private static LeanDocument ToDocument(Record record)
     {
-        var d = record.Document;
-        var p = record.Chunk.Passage;
+        Document d = record.Document;
+        Passage p = record.Chunk.Passage;
         var doc = new LeanDocument();
         doc.Add(new StringField("collection", d.CollectionId));
         doc.Add(new StringField("document", d.DocumentId));
@@ -95,10 +116,16 @@ public sealed class Corpus(Workspace home) : IIndex
         doc.Add(new StoredField("location", FormattableString.Invariant($"{d.Path}:{p.Page}:{p.FirstLine}:{p.LastLine}")));
         doc.Add(new TextField("title", d.Title, true));
         if (!string.IsNullOrWhiteSpace(p.Heading))
+        {
             doc.Add(new TextField("heading", p.Heading, true));
+        }
+
         doc.Add(new TextField("text", p.Text, true));
         if (record.Vector != null)
+        {
             doc.Add(new VectorField("embedding", record.Vector));
+        }
+
         return doc;
     }
 
@@ -107,11 +134,18 @@ public sealed class Corpus(Workspace home) : IIndex
         var sink = new Terms();
         Analyzer().Analyse(query, sink);
         if (sink.Values.Count == 0)
+        {
             return [];
+        }
+
         var words = new BooleanQuery.Builder();
         foreach (string term in sink.Values)
+        {
             foreach (string field in new[] { "text", "heading", "title" })
+            {
                 words.Add(new TermQuery(field, term), Occur.Should);
+            }
+        }
 
         var scoped = new BooleanQuery.Builder();
         scoped.Add(new TermInSetQuery("collection", scope) { Boost = 0 }, Occur.Must);
@@ -131,11 +165,14 @@ public sealed class Corpus(Workspace home) : IIndex
     {
         using var directory = new MMapDirectory(Folder(generation));
         using var reader = new IndexSearcher(directory);
-        var hits = reader.Search(query, take);
+        TopDocs hits = reader.Search(query, take);
         if (hits.IsPartial)
+        {
             throw new IOException("Partial index response. Retry the search.");
+        }
+
         var fields = new HashSet<string> { "chunk" };
-        return hits.ScoreDocs.Select(hit => new Candidate(reader.GetStoredFields(hit.DocId, fields)["chunk"][0], hit.Score)).ToArray();
+        return [.. hits.ScoreDocs.Select(hit => new Candidate(reader.GetStoredFields(hit.DocId, fields)["chunk"][0], hit.Score))];
     }
 
     private sealed class Terms : ISpanTokenSink

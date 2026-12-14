@@ -1,4 +1,5 @@
 using System.CommandLine;
+
 using Recall.Core;
 using Recall.Extraction;
 
@@ -6,8 +7,8 @@ namespace Recall;
 
 internal static partial class Program
 {
-    private static Ingestion Ingest(IStore store, IModels models) =>
-        new(store, new Extractor(), store.State().Profile is { } active ? models.Resolve(active) : null);
+    private static Ingestion Ingest(IStore store, IModels models)
+        => new(store, new Extractor(), store.State().Profile is { } active ? models.Resolve(active) : null);
 
     private static void AddDocuments(RootCommand root)
     {
@@ -29,12 +30,19 @@ internal static partial class Program
         var list = new Command("list", "List stored document IDs, paths and revisions") { name };
         list.SetAction(p => Run(false, store =>
         {
-            var documents = store.Documents([store.Require(p.GetRequiredValue(name)).Id]);
+            Document[] documents = store.Documents([store.Require(p.GetRequiredValue(name)).Id]);
             if (p.GetValue(Json))
+            {
                 WriteJson(documents);
+            }
             else
-                foreach (var d in documents)
+            {
+                foreach (Document d in documents)
+                {
                     Console.WriteLine($"{d.DocumentId}\t{d.Path}\trev {d.Revision}\t{d.SourceId}");
+                }
+            }
+
             return 0;
         }));
         var dryRun = new Option<bool>("--dry-run") { Description = "Preview changes without writing or recovering pending work" };
@@ -52,12 +60,20 @@ internal static partial class Program
     private static int Report(ParseResult p, Changes changes)
     {
         foreach (string message in changes.Diagnostics)
+        {
             Console.Error.WriteLine(message);
+        }
+
         if (p.GetValue(Json))
+        {
             WriteJson(changes);
+        }
         else
+        {
             Console.WriteLine($"added {changes.Added}, updated {changes.Updated}, missing {changes.Missing}, removed {changes.Removed}, " +
                 $"unchanged {changes.Unchanged}, failed {changes.Failed}");
+        }
+
         return changes.Failed == 0 ? 0 : 1;
     }
 }
