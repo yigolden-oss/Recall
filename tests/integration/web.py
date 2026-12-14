@@ -275,5 +275,71 @@ class Reads(Web):
             self.api(a + "/search", "POST", data, status=404)
 
 
+class Synchronization(Web):
+    def test_preview_apply(self):
+        source = self.cwd / "manuals"
+        source.mkdir()
+        first, second = source / "a.txt", source / "b.txt"
+        first.write_text("a red balloon")
+        second.write_text("b blue sea")
+        c = "/collections/" + self.data("collection", "create", "a")["id"]
+        self.cli("add", "a", source)
+        first.write_text("a green balloon")
+        (source / "c.md").write_text("c yellow")
+        url = c + "/sync"
+
+        def preview(prune=False):
+            return self.api(url + "/preview", "POST", {"prune": prune})
+
+        def apply(plan):
+            return self.write(url, {"prune": plan["prune"], "digest": plan["digest"]})["changes"]
+
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in self.home.rglob("*") if p.is_file()}
+
+        with self.serve():
+            self.denied([("POST", url)])
+            before = snapshot()
+            self.api(url + "/preview", "POST", {"path": str(self.cwd)}, status=400)
+            plan = preview()
+            self.assertEqual(before, snapshot())
+            self.assertEqual(plan["totals"], self.data("sync", "a", "--dry-run"))
+            self.assertEqual("a red balloon", self.data("search", "a", "balloon")["results"][0]["content"])
+            self.assertEqual(plan["totals"], apply(plan))
+            self.assertEqual("a green balloon", self.data("search", "a", "balloon")["results"][0]["content"])
+            self.assertEqual(3, apply(preview())["unchanged"])
+            second.rename(source / "d.txt")
+            plan = preview()
+            self.assertEqual(1, plan["totals"]["missing"])
+            self.assertEqual(1, plan["totals"]["added"])
+            self.assertEqual(0, apply(plan)["removed"])
+            self.assertEqual(4, self.api(c)["documents"])
+            plan = preview(True)
+            first.unlink()
+            self.api(url, "POST", {"prune": True, "digest": plan["digest"]}, self.token, status=409)
+            self.assertEqual(4, self.api(c)["documents"])
+            self.assertEqual(2, apply(preview(True))["removed"])
+            self.assertEqual(2, self.api(c)["documents"])
+
+            other = self.cwd / "broken"
+            other.mkdir()
+            file = other / "saved.txt"
+            file.write_text("remains searchable")
+            self.cli("add", "a", other)
+            file.unlink()
+            link = other / "linked"
+            link.symlink_to(source)
+            (source / "d.txt").unlink()
+            plan = preview(True)
+            self.assertEqual(1, plan["totals"]["failed"])
+            self.assertEqual(1, plan["totals"]["removed"])
+            self.assertEqual(1, apply(plan)["removed"])
+            self.assertTrue(self.data("search", "a", "searchable")["results"])
+            link.unlink()
+            (other / "bad.txt").write_bytes(b"\xff\x80")
+            self.assertEqual(0, apply(preview(True))["removed"])
+            self.assertEqual(2, self.api(c)["documents"])
+
+
 if __name__ == "__main__":
     unittest.main()

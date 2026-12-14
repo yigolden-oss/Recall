@@ -1,0 +1,196 @@
+@implements IDisposable
+
+<div class="page-head">
+    <h1 tabindex="-1">Sync</h1>
+    @if (Folders)
+    {
+        <div class="actions">
+            <button class="button" disabled="@(loading || State.Busy)" @onclick="Preview">
+                <Glyph Value="@(new I.ArrowClockwise())" Size="17px" />Refresh preview
+            </button>
+            @if (Api.CanManage)
+            {
+                <button class="button primary" disabled="@(loading || State.Busy || !HasChanges)" @onclick="Apply">
+                    <Glyph Value="@(new I.ArrowSync())" Size="18px" /> Apply sync
+                </button>
+            }
+        </div>
+    }
+</div>
+@if (!Folders)
+{
+    <div class="empty panel">
+        <div class="symbol"><Glyph Value="@(new I.Folder())" Size="38px" /></div>
+        <h2>No folders to sync</h2>
+        <p>Sync checks registered folders and their subfolders. Use Update from file in Documents for individual files.</p>
+        @if (Api.CanManage)
+        {
+            <button class="button primary" disabled="@State.Busy" @onclick="@(() => State.Add(true))"><Glyph Value="@(new I.FolderAdd())" />Add folder</button>
+        }
+    </div>
+}
+else
+{
+    <div class="stack scroll">
+        <section class="panel card">
+            <div class="row spaced">
+                <h2>Preview changes</h2>
+                <label class="check"><input type="checkbox" @bind="prune" @bind:after="Preview" disabled="@(loading || State.Busy)" />Remove missing files</label>
+            </div>
+            <p class="muted">@(prune ? "Missing paths in successfully scanned folders will be removed from storage after confirmation." :
+                "Missing files stay searchable. A rename appears as a new path and a missing path.") Single files use Update from file.</p>
+            @if (plan is { Totals: var counts })
+            {
+                <div class="metrics totals" role="status">
+                    <div><span>Added</span><strong>@counts.Added</strong></div>
+                    <div><span>Updated</span><strong>@counts.Updated</strong></div>
+                    <div><span>Missing</span><strong>@counts.Missing</strong></div>
+                    <div><span>Unchanged</span><strong>@counts.Unchanged</strong></div>
+                    <div><span>Failed</span><strong>@counts.Failed</strong></div>
+                </div>
+                @if (counts.Removed > 0)
+                {
+                    <div class="alert"><Glyph Value="@(new I.Warning())" />@Count(counts.Removed, "stored document") scheduled for removal. Check the paths below.</div>
+                }
+                else if (!HasChanges && counts.Failed == 0)
+                {
+                    <p class="row success"><Glyph Value="@(new I.CheckmarkCircle())" />No changes to apply.</p>
+                }
+                @if (!Api.CanManage)
+                {
+                    <p class="hint">Open the link printed by <code>recall serve</code> to apply changes.</p>
+                }
+            }
+            @if (loading)
+            {
+                <div class="row" role="status"><FluentProgressRing Width="22px" />Checking registered folders…</div>
+            }
+            @if (error != null)
+            {
+                <p class="alert" role="alert">@error</p>
+            }
+        </section>
+        @if (plan != null)
+        {
+            @foreach (var source in plan.Sources)
+            {
+                var failed = source.Paths.Any(p => p.Action == "failed");
+                <details class="panel review" @key="source" open>
+                    <summary>
+                        <Glyph Value="@(new I.Folder())" />
+                        <span class="row-text">
+                            <strong>@source.Root</strong>
+                            <span class="muted">@Summary(source)</span>
+                        </span>
+                        <Glyph Value="@(new I.ChevronDown())" Size="16px" />
+                    </summary>
+                    @if (failed)
+                    {
+                        <div class="alert">This folder could not be fully scanned. Missing files here will stay in storage.</div>
+                    }
+                    @if (source.Paths.Length == 0)
+                    {
+                        <p class="muted">No supported files in this folder.</p>
+                    }
+                    @foreach (PathChange file in source.Paths.Where(x => x.Action != "unchanged"))
+                    {
+                        <div class="path-row @file.Action">
+                            <span class="change">@Label(file.Action)</span>
+                            <span class="row-text">@Relative(file.Path, source.Root)
+                                @if (file.Error != null) { <small>@file.Error</small> }
+                            </span>
+                            @if (file.Revision != null)
+                            {
+                                <span class="rev">rev @file.Revision</span>
+                            }
+                        </div>
+                    }
+                    @if (source.Paths.Any(x => x.Action == "unchanged"))
+                    {
+                        <details class="metadata">
+                            <summary>Unchanged files <Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
+                            @foreach (var file in source.Paths.Where(x => x.Action == "unchanged"))
+                            {
+                                <div class="path-row">
+                                    <span class="row-text">@Relative(file.Path, source.Root)</span>
+                                    <span class="rev">rev @file.Revision</span>
+                                </div>
+                            }
+                        </details>
+                    }
+                </details>
+            }
+            @foreach (string warning in plan.Totals.Diagnostics.Where(m => m.Contains("no extractable text")))
+            {
+                <p class="alert">@warning</p>
+            }
+        }
+    </div>
+}
+
+@code {
+    SyncReview? plan;
+    bool loading, prune, disposed;
+    string? error;
+    bool Folders => State.Current!.Sources.Any(s => s.Folder);
+    bool HasChanges => plan is { Totals: var c } && c.Added + c.Updated + c.Removed > 0;
+
+    protected override Task OnInitializedAsync() => Folders ? Preview() : Task.CompletedTask;
+
+    async Task Preview()
+    {
+        if (loading) return;
+        loading = true;
+        error = null;
+        plan = null;
+        try
+        {
+            var response = await Api.Post($"{State.Scope}/sync/preview", new PreviewRequest(prune), Json.PreviewRequest, Json.SyncReview);
+            if (!disposed) plan = response;
+        }
+        catch (RequestFailed ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    static string Relative(string path, string root) => path.StartsWith(root + "/", StringComparison.Ordinal) ? path[(root.Length + 1)..] : path;
+    static string Label(string action) => action switch
+    {
+        "updated" => "Update", "added" => "Add", "missing" => "Missing", "removed" => "Remove", _ => "Failed"
+    };
+
+    static string Summary(SourceReview source) => string.Join(" · ", source.Paths.GroupBy(x => x.Action)
+        .Select(group => $"{group.Count()} {group.Key}"));
+
+    Task Apply()
+    {
+        SyncReview review = plan!;
+        string endpoint = State.Scope + "/sync";
+        string[] removed = [.. review.Sources.SelectMany(s => s.Paths).Where(p => p.Action == "removed").Select(p => p.Path)];
+        string changes = $"{review.Totals.Added} added · {review.Totals.Updated} updated";
+        return State.Ask(new(removed.Length == 0 ? "Apply sync?" : $"Remove {Count(removed.Length, "stored document")}?",
+            removed.Length == 0 ? $"Apply these changes to {State.Current!.Name}? {changes}." :
+                $"Also apply the other changes ({changes}). These paths will no longer be searchable. Source files stay untouched.",
+            removed.Length == 0 ? "Apply sync" : "Apply and remove", async _ =>
+            {
+                try
+                {
+                    return await Api.Write(endpoint, Json.OperationView,
+                        JsonContent.Create(new SyncRequest(review.Digest, review.Prune), Json.SyncRequest));
+                }
+                catch (RequestFailed ex) when (ex.Code == "plan_changed")
+                {
+                    plan = null;
+                    error = ex.Message;
+                    throw;
+                }
+            }, Detail: removed.Length == 0 ? null : string.Join("\n", removed), Danger: removed.Length > 0));
+    }
+
+    public void Dispose() => disposed = true;
+}

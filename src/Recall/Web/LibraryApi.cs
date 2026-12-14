@@ -27,6 +27,8 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
         app.MapGet(CollectionRoute + "/chunks/{id}", ChunkDetails).AllowAnonymous();
         app.MapPost(CollectionRoute + "/search", Search).AllowAnonymous();
         MapManagement(app);
+        app.MapPost(CollectionRoute + "/sync/preview", Preview).AllowAnonymous();
+        app.MapPost(CollectionRoute + "/sync", Sync);
     }
 
     private static Collection Require(Store store, string collectionId) =>

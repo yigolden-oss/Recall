@@ -243,5 +243,42 @@ class Browser(Web):
             expect(page.locator(".record")).to_have_count(2)
 
 
+    def test_sync(self):
+        folder = self.cwd / "reference"
+        folder.mkdir()
+        for n in range(3):
+            (folder / f"{n}.txt").write_text("evergreen")
+        self.cli("collection", "create", "Library")
+        self.cli("add", "Library", folder)
+        (folder / "0.txt").unlink()
+        (folder / "2.txt").write_text("updated")
+        with self.serve():
+            read = self.open(False)
+            read.get_by_text("Preview sync", exact=True).click()
+            expect(read.locator(".path-row.missing")).to_have_count(1)
+            expect(read.get_by_text("Apply sync", exact=True)).to_have_count(0)
+            page = self.open()
+            page.get_by_text("Preview sync", exact=True).click()
+            expect(page.locator(".path-row.updated")).to_have_count(1)
+            page.get_by_label("Remove missing files").check()
+            expect(page.locator(".path-row.removed")).to_have_count(1)
+            page.get_by_text("Apply sync", exact=True).click()
+            expect(page.locator(".prompt-content")).to_contain_text("0.txt")
+            expect(page.get_by_text("Cancel", exact=True)).to_be_focused()
+            (folder / "1.txt").unlink()
+            page.get_by_text("Apply and remove", exact=True).click()
+            expect(page.locator(".prompt-content .alert")).to_contain_text("changed since")
+            page.get_by_text("Cancel", exact=True).click()
+            self.assertEqual(len(self.data("list", "Library")), 3)
+            page.get_by_text("Refresh preview").click()
+            expect(page.locator(".path-row.removed")).to_have_count(2)
+            page.get_by_text("Apply sync", exact=True).click()
+            self.confirm(page, "Apply and remove")
+            expect(page.locator(".operation")).to_contain_text("2 removed")
+            expect(page.get_by_text("No changes to apply.")).to_be_visible()
+            doc, = self.data("list", "Library")
+            self.assertEqual(doc["revision"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

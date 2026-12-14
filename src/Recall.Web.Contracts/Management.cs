@@ -6,3 +6,9 @@ public sealed record ChangeSummary(int Added, int Updated, int Missing, int Remo
 public sealed record OperationView(string Id, string StatusUrl, string Target, string Phase, string Status, long ElapsedMs,
     string? CollectionId = null, string? DocumentId = null, int? Revision = null, string? IndexStatus = null,
     ChangeSummary? Changes = null, ApiError? Error = null);
+
+public sealed record PreviewRequest(bool Prune = false);
+public sealed record SyncRequest(string Digest, bool Prune = false);
+public sealed record PathChange(string Path, string Action, string? DocumentId, int? Revision, string? Hash, string? Processing, string? Error);
+public sealed record SourceReview(string SourceId, string Root, PathChange[] Paths);
+public sealed record SyncReview(string Digest, string CollectionId, bool Prune, ChangeSummary Totals, SourceReview[] Sources);

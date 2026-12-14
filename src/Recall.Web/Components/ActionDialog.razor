@@ -30,7 +30,8 @@
 @code {
     Prompt Command => State.Dialog!;
     string? value, error;
-    bool Disabled => State.Busy || (Command.Field != null && string.IsNullOrWhiteSpace(value)) ||
+    bool stale;
+    bool Disabled => stale || State.Busy || (Command.Field != null && string.IsNullOrWhiteSpace(value)) ||
         (Command.Expected != null && Command.Expected != value);
     async Task Submit()
     {
@@ -43,6 +44,7 @@
         catch (RequestFailed ex)
         {
             error = ex.Message;
+            stale = ex.Code == "plan_changed";
         }
     }
     Task Hide(bool hidden) => hidden ? State.Cancel() : Task.CompletedTask;

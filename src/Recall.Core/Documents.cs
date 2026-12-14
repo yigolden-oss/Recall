@@ -17,6 +17,9 @@ public sealed record Chunk(string Id, int Ordinal, Passage Passage)
         })];
 }
 
+public sealed record FileDecision(string SourceId, string Path, string Action, string? DocumentId = null,
+    int? Revision = null, string? Hash = null, string? Processing = null, string? Error = null);
+
 public sealed class Changes
 {
     public int Added { get; internal set; }
@@ -27,10 +30,14 @@ public sealed class Changes
     public int Failed { get; internal set; }
     public List<string> Diagnostics { get; } = [];
 
-    internal void Fail(string path, Exception error)
+    // Opt in only for review. Normal CLI imports do not retain a second path list.
+    internal ICollection<FileDecision>? Review { get; init; }
+
+    internal void Fail(Source source, string path, Exception error)
     {
         Failed++;
         Diagnostics.Add($"{path}: {error.Message}");
+        Review?.Add(new(source.Id, path, "failed", Error: error.Message));
     }
 }
 
@@ -110,19 +117,21 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         return result;
     }
 
-    public Changes Sync(Collection collection, bool dryRun, bool prune)
+    public Changes Sync(Collection collection, bool dryRun, bool prune, ICollection<FileDecision>? review = null,
+        IReadOnlySet<string>? approvedRemovals = null)
     {
-        var result = new Changes();
+        var result = new Changes { Review = review };
         ILookup<string, Document> documents = store.Documents([collection.Id]).ToLookup(d => d.SourceId);
         foreach (Source? source in collection.Sources.Where(s => s.Folder))
         {
-            Scan(collection, source, documents[source.Id].ToDictionary(d => d.Path, Paths), result, dryRun, prune);
+            Scan(collection, source, documents[source.Id].ToDictionary(d => d.Path, Paths), result, dryRun, prune, approvedRemovals);
         }
 
         return result;
     }
 
-    private void Scan(Collection collection, Source source, Dictionary<string, Document> previous, Changes result, bool dryRun, bool prune)
+    private void Scan(Collection collection, Source source, Dictionary<string, Document> previous, Changes result, bool dryRun, bool prune,
+        IReadOnlySet<string>? approvedRemovals = null)
     {
         int failures = result.Failed;
         var directories = new Stack<DirectoryInfo>();
@@ -135,7 +144,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
                 {
                     if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
-                        result.Fail(entry.FullName, new IOException("Skipped symbolic link. Pruning disabled for this source."));
+                        result.Fail(source, entry.FullName, new IOException("Skipped symbolic link. Pruning disabled for this source."));
                         continue;
                     }
                     if (entry is DirectoryInfo child)
@@ -152,7 +161,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                result.Fail(directory.FullName, e);
+                result.Fail(source, directory.FullName, e);
             }
         }
         bool complete = failures == result.Failed;
@@ -167,15 +176,23 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         }
 
         result.Missing += previous.Count;
-        if (prune)
+        // The filesystem can change even while the database writer is locked.
+        // Never widen an approved deletion set during the final scan.
+        if (prune && approvedRemovals != null && previous.Values.Any(d => !approvedRemovals.Contains(d.DocumentId)))
         {
-            foreach (Document doc in previous.Values)
+            result.Fail(source, source.Root, new IOException("Missing files changed during sync. Review this folder again before pruning."));
+            return;
+        }
+        foreach (Document doc in previous.Values)
+        {
+            result.Review?.Add(new(source.Id, Path.Combine(source.Root, doc.Path), prune ? "removed" : "missing",
+                doc.DocumentId, doc.Revision, doc.Hash, doc.Processing));
+            if (prune)
             {
                 if (!dryRun)
                 {
                     store.RemoveDocument(collection.Id, doc.DocumentId);
                 }
-
                 result.Removed++;
             }
         }
@@ -191,6 +208,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
             if (old?.Hash == hash && old.Processing == processing)
             {
                 result.Unchanged++;
+                result.Review?.Add(new(source.Id, file, "unchanged", old.DocumentId, old.Revision, hash, processing));
                 return;
             }
             Extracted extracted = extractor.Read(name, bytes);
@@ -207,6 +225,8 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
                 store.Save(source, new Stored(document, extracted), chunks);
             }
 
+            result.Review?.Add(new(source.Id, file, old == null ? "added" : "updated", old?.DocumentId,
+                document.Revision, hash, processing));
             if (old is null)
             {
                 result.Added++;
@@ -218,7 +238,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         }
         catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
         {
-            result.Fail(file, e);
+            result.Fail(source, file, e);
         }
     }
 }

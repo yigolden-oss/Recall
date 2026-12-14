@@ -20,4 +20,7 @@ public sealed record ApiError(string Code, string Message);
 [JsonSerializable(typeof(CreateCollection))]
 [JsonSerializable(typeof(AddSource))]
 [JsonSerializable(typeof(OperationView))]
+[JsonSerializable(typeof(PreviewRequest))]
+[JsonSerializable(typeof(SyncRequest))]
+[JsonSerializable(typeof(SyncReview))]
 public partial class ApiJson : JsonSerializerContext;

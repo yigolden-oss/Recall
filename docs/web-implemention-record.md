@@ -1,6 +1,6 @@
 # Recall Web UI implementation plan and record
 
-**Next step** — Implement reviewable folder synchronization in 10, then finish model management and distribution.
+**Next step** — Finish model management in 11, then validate packaged distributions in 12.
 
 The [web design](web-design.md) extends the [requirements](requirements.md) beyond the initial CLI release. Keep the [CLI](../README.md), stdio MCP server and browser on the same local workspace. The first usable milestone lets a visitor inspect and search stored revisions with the source folder offline. Management follows once access controls and write coordination are tested.
 
@@ -22,7 +22,7 @@ The [web design](web-design.md) extends the [requirements](requirements.md) beyo
 | 07 | Write coordination and operation tracking | 03 | Done |
 | 08 | Collection management and MCP configuration | 04, 07 | Done |
 | 09 | Document and folder management | 05, 08 | Done |
-| 10 | Sync preview and confirmed application | 09 | Planned |
+| 10 | Sync preview and confirmed application | 09 | Done |
 | 11 | Models and search availability | 06, 08 | Planned |
 | 12 | Distribution and acceptance evidence | 10, 11 | Planned |
 
@@ -173,3 +173,9 @@ The operation coordinator takes the workspace writer lease before validation and
 ### 2026-12-14 — Steps 08 and 09 — Done
 
 Writes.test_management and Browser.test_writes passed with the Release host and trimmed browser. Created two collections, imported and updated text, checked unchanged and failed reads, verified revision conflicts and checked removal against the original file. The browser confirmed Cancel focus, Escape restoration and exact-name confirmation. Parsed the generated MCP configuration, launched its executable and arguments over stdio, checked both collection names and selected all-at-startup mode. Removed a false stale-collection warning after deliberate deletion. The reconnect test also verified a two-file folder import.
+
+### 2026-12-14 — Step 10 — Done
+
+The CLI scanner now optionally reports per-path decisions. Anonymous preview uses a read-only snapshot under a shared lock. The server compares a fresh digest under the writer lock and limits final pruning to approved document IDs even if the filesystem changes during application.
+
+Synchronization.test_preview_apply passed with identical workspace file times and sizes before and after preview, CLI dry-run parity, repeat sync, rename, changed removal set, a skipped symlink, a failed read and a healthy sibling folder. Browser.test_sync verified read-only preview, Cancel focus, 409 recovery, explicit confirmation of two paths, actual removal counts, the revised passage and an empty follow-up preview.
