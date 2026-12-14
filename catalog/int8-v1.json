@@ -1,0 +1,21 @@
+{
+  "id": "multilingual-e5-small",
+  "revision": "int8-v1",
+  "adapter": "multilingual-e5-small",
+  "graph": "model.onnx",
+  "graphSha256": "4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c",
+  "tokenizer": "tokenizer.json",
+  "tokenizerSha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+  "inputs": [
+    "input_ids",
+    "attention_mask",
+    "token_type_ids"
+  ],
+  "output": "last_hidden_state",
+  "tokenLimit": 512,
+  "dimensions": 384,
+  "queryPrefix": "query: ",
+  "passagePrefix": "passage: ",
+  "pooling": "mean",
+  "normalization": "l2"
+}

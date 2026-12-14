@@ -1,0 +1,21 @@
+{
+  "id": "multilingual-e5-small",
+  "revision": "fp32-v1",
+  "adapter": "multilingual-e5-small",
+  "graph": "model.onnx",
+  "graphSha256": "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff",
+  "tokenizer": "tokenizer.json",
+  "tokenizerSha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+  "inputs": [
+    "input_ids",
+    "attention_mask",
+    "token_type_ids"
+  ],
+  "output": "last_hidden_state",
+  "tokenLimit": 512,
+  "dimensions": 384,
+  "queryPrefix": "query: ",
+  "passagePrefix": "passage: ",
+  "pooling": "mean",
+  "normalization": "l2"
+}

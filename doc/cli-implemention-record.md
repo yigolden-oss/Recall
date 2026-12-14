@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 08. Verify the local E5 adapter and model discovery.
+**Next step** — 09. Add offline installation and pinned explicit downloads.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -19,8 +19,8 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 05 | Keyword search and index recovery | 04 | Done |
 | 06 | Folder synchronization | 05 | Done |
 | 07 | Read-only MCP session | 05 | Done |
-| 08 | Local embedding profile and discovery | 02, 03 | In progress |
-| 09 | Model installation and removal | 08 | Planned |
+| 08 | Local embedding profile and discovery | 02, 03 | Done |
+| 09 | Model installation and removal | 08 | In progress |
 | 10 | Vector indexing and model activation | 05, 08 | Planned |
 | 11 | Semantic and hybrid retrieval | 07, 10 | Planned |
 | 12 | Packaging and release validation | 06, 09, 11 | Planned |
@@ -172,3 +172,7 @@ Shared import traversal and sync detection. Dry runs skip registration, status w
 ### 2026-12-14 — Step 07 — Done
 
 Added five explicit tools with generated JSON output, paginated lists, bounded text and neighbors, startup ID snapshots and subset checks. python3 tests/integration/mcp.py McpTests against a read-only copy of the linux-x64 NativeAOT publish passed 4 suites, including the keyword workflow with disconnected source, live sync and restart, direct ID denial, invalid scope, one/several/all collections and recreation. Debug MCP checks passed too. Network monitoring follows in 12.
+
+### 2026-12-14 — Step 08 — Done
+
+Implemented model list/info, strict manifests and digest verification, fingerprint matching, duplicate/conflict detection and local CPU E5 with native Hugging Face tokenization and ONNX Runtime. Tested both revisions from Xenova commit 761b726dd34fb83930e26aab4e9ac3899aa1fa78. RECALL_TEST_MODELS=/tmp/recall-ref dotnet test passed 10 tests. English and multilingual token IDs matched Python tokenizers, first three normalized components for “query: hello” matched Python ONNX Runtime 1.32.0 within 0.0001 for both exports. Long headings and Unicode passages fit the batch budget. Both are catalog candidates, with no implicit distribution default. Compare relevance in 11–12.

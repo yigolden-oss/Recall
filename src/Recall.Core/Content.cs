@@ -26,6 +26,10 @@ public static class Chunker
 
     public static string Input(string? heading, string text) => Prefix + (heading is null ? "" : heading + "\n") + text;
 
+    public static string? BudgetHeading(string? heading, ITokenCounter tokens) =>
+        heading != null && tokens.Count(Input(heading, "")) > 128
+            ? heading[..Fit(heading, 0, heading.Length, s => tokens.Count(Input(s, "")) <= 128)] : heading;
+
     public static IEnumerable<Passage> Split(Extracted content, ITokenCounter? tokens = null)
     {
         tokens ??= new Estimate();
@@ -44,9 +48,7 @@ public static class Chunker
         foreach (var section in content.Sections)
         {
             int start = section.Start;
-            string? heading = section.Heading;
-            if (heading != null && tokens.Count(Input(heading, "")) > 128)
-                heading = heading[..Fit(heading, 0, heading.Length, s => tokens.Count(Input(s, "")) <= 128)];
+            string? heading = BudgetHeading(section.Heading, tokens);
 
             while (start < section.End)
             {
