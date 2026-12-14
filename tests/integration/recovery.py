@@ -65,6 +65,27 @@ class Recovery(Cli):
         self.cli("collection", "reindex", "a")
         self.assertEqual(hits, self.data("search", "a", "newrevision")["results"])
 
+    def test_missing_index(self):
+        self.cli("collection", "create", "a")
+        path = self.cwd / "guide.txt"
+        path.write_text("Moonstone")
+        self.cli("add", "a", path)
+        path.unlink()
+        expected = self.data("search", "a", "Moonstone")
+        server = Server(self, "--all")
+        indexes = self.home / "indexes"
+        indexes.rename(self.cwd / "lost")
+        self.assertEqual("missing", self.data("collection", "info", "a")["indexStatus"])
+        self.assertEqual("missing", self.data("collection", "list")[0]["indexStatus"])
+        self.assertEqual("missing", server.call("list_collections")[0]["indexStatus"])
+        self.assertTrue(server.call("search", query="Moonstone")["incomplete"])
+        self.cli("sync", "a", "--dry-run")
+        self.assertFalse(indexes.exists())
+        self.cli("sync", "a")
+        self.assertEqual("ready", self.data("collection", "info", "a")["indexStatus"])
+        self.assertEqual("ready", server.call("list_collections")[0]["indexStatus"])
+        self.assertEqual(expected, server.call("search", query="Moonstone"))
+
     def test_repeated_sync(self):
         rng = random.Random(54)
         self.cli("collection", "create", "a")

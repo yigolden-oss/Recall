@@ -3,7 +3,7 @@ namespace Recall.Core;
 public sealed record DocumentPage(Document[] Documents, int? NextOffset);
 public sealed record DocumentRange(Document Document, int Offset, int Length, int TotalLength, string Content);
 public sealed record Context(Citation Chunk, Citation[] Before, Citation[] After);
-public sealed record CollectionSummary(string Id, string Name, int Documents, int Pending);
+public sealed record CollectionSummary(string Id, string Name, int Documents, int Pending, string IndexStatus);
 
 public sealed class Session
 {
@@ -28,8 +28,8 @@ public sealed class Session
         }
     }
 
-    public CollectionSummary[] Collections() => [.. _store.Collections().Where(c => _allowed.GetValueOrDefault(c.Name) == c.Id)
-        .Select(c => new CollectionSummary(c.Id, c.Name, c.Documents, c.Pending))];
+    public CollectionSummary[] Collections() => [.. _retrieval.Collections().Where(c => _allowed.GetValueOrDefault(c.Name) == c.Id)
+        .Select(c => new CollectionSummary(c.Id, c.Name, c.Documents, c.Pending, c.IndexStatus))];
 
     private string[] Scope(string[]? names)
     {

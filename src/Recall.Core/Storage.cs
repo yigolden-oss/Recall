@@ -1,7 +1,10 @@
 namespace Recall.Core;
 
 public sealed record Source(string Id, string Root, bool Folder, string? ScanStatus);
-public sealed record Collection(string Id, string Name, int Documents, int Pending, Source[] Sources);
+public sealed record Collection(string Id, string Name, int Documents, int Pending, Source[] Sources)
+{
+    public string IndexStatus { get; init; } = Pending == 0 ? "ready" : "pending";
+}
 public sealed record Profile(string Key, string Fingerprint);
 public sealed record IndexState(string Generation, long Sequence, Profile? Profile, int Pending, string? Warning);
 public sealed record Operation(long Sequence, string CollectionId, string DocumentId, int Revision, bool Delete);
@@ -40,8 +43,10 @@ public interface IStore
 
 public static class Collections
 {
-    public static Collection Require(this IStore store, string name)
-        => store.Collections().SingleOrDefault(x => x.Name == name) ?? throw new ArgumentException($"Unknown collection '{name}'.");
+    public static Collection Require(this IStore store, string name) => store.Collections().Require(name);
+
+    public static Collection Require(this IEnumerable<Collection> collections, string name)
+        => collections.SingleOrDefault(x => x.Name == name) ?? throw new ArgumentException($"Unknown collection '{name}'.");
 
     public static Collection CreateCollection(this IStore store, string name)
     {

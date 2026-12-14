@@ -90,7 +90,7 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
         }
     }
 
-    public ModelInfo[] List(IndexState state, string? key = null)
+    public ModelInfo[] List(IndexState state, string? key = null, bool indexMissing = false)
     {
         if (key != null)
         {
@@ -98,7 +98,7 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
         }
 
         var list = new List<ModelInfo>();
-        string indexStatus = state.Pending == 0 ? "ready" : $"{state.Pending} pending";
+        string indexStatus = indexMissing ? "missing" : state.Pending == 0 ? "ready" : $"{state.Pending} pending";
         foreach (Package p in Discover(key))
         {
             bool active = p.Error == null && p.Profile == state.Profile;

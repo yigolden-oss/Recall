@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 05. Report and recover a missing shared generation, then repeat release validation.
+**Next step** — 12. Republish both distributions and complete the packaged tests and benchmarks.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -16,7 +16,7 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 02 | Shared storage and collections | 01 | Done |
 | 03 | Extraction and chunking | 01 | Done |
 | 04 | Document commands and durable changes | 02, 03 | Done |
-| 05 | Keyword search and index recovery | 04 | In progress |
+| 05 | Keyword search and index recovery | 04 | Done |
 | 06 | Folder synchronization | 05 | Done |
 | 07 | Read-only MCP session | 05 | Done |
 | 08 | Local embedding profile and discovery | 02, 03 | Done |
@@ -216,3 +216,7 @@ During release review the complete packaged suite passed, including 17 empty tra
 ### 2026-12-14 — Step 03 — Done
 
 Changed decoding to check the longest BOM first and reject malformed UTF-8, UTF-16 and UTF-32, and advanced the extraction version. A first storage test had unintentionally reimported another still-present file. Isolated the update test and added a separate two-file sync test. All 13 portable .NET tests passed, including valid and truncated inputs for all five encodings. Three model checks are deferred to the full run. The new sync regression reproduced the failure on the previous Debug CLI. After dotnet build, python3 tests/integration/cli.py CliTests.test_sync passed. A failed BOM-marked edit preserves both the stored version and the missing sibling under --prune.
+
+### 2026-12-14 — Step 05 — Done
+
+When a generation is absent but SQLite contains passages, collection and model status report the missing index. Queries and dry runs do no repair. A normal write or explicit reindex can restore it without a source connection, as detailed in the [design](cli-design.md#storage-and-synchronization-details). Debug build passed. The new Recovery.test_missing_index test removed the source and moved the index, checked CLI and MCP status, and verified unchanged sync restored the identical citation to the live server. ModelTests.test_switch passed with real INT8 reindex, keyword and semantic queries during FP32 activation, and agreement with fresh CLI results on both sides of the switch.

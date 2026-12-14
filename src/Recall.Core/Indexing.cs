@@ -8,14 +8,18 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null)
     public void Drain()
     {
         IndexState state = store.State();
-        if (state.Pending == 0)
-        {
-            return;
-        }
-
+        // A lost generation can have no pending operations. An empty new
+        // database, on the other hand, needs no index until its first import.
         if (!index.Exists(state.Generation))
         {
-            Rebuild();
+            if (state.Pending > 0 || store.ChunkCount() > 0)
+            {
+                Rebuild();
+            }
+            return;
+        }
+        if (state.Pending == 0)
+        {
             return;
         }
         Operation[] pending = store.Pending();

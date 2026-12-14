@@ -36,7 +36,7 @@ internal static partial class Program
         var list = new Command("list", "List collections and indexing status");
         list.SetAction(p => Run(false, store =>
         {
-            Collection[] items = store.Collections();
+            Collection[] items = new Retrieval(store, new Corpus(store.Home)).Collections();
             if (p.GetValue(Json))
             {
                 WriteJson(items);
@@ -54,7 +54,7 @@ internal static partial class Program
         var info = new Command("info", "Show collection and sources") { name };
         info.SetAction(p => Run(false, store =>
         {
-            Print(p, store.Require(p.GetRequiredValue(name)));
+            Print(p, new Retrieval(store, new Corpus(store.Home)).Collections().Require(p.GetRequiredValue(name)));
             return 0;
         }));
         var yes = new Option<bool>("--yes", "-y") { Description = "Confirm removal without prompting" };
@@ -128,7 +128,13 @@ internal static partial class Program
         }
         else
         {
-            Console.WriteLine($"{item.Name}\t{item.Id}\t{item.Documents} documents\t{(item.Pending == 0 ? "indexed" : $"{item.Pending} pending")}");
+            string status = item.IndexStatus switch
+            {
+                "missing" => "index missing, run collection reindex",
+                "pending" => $"{item.Pending} pending",
+                _ => "indexed"
+            };
+            Console.WriteLine($"{item.Name}\t{item.Id}\t{item.Documents} documents\t{status}");
             foreach (Source source in item.Sources)
             {
                 Console.WriteLine($"  {source.Id}\t{source.Root}\t{source.ScanStatus}");

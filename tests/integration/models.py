@@ -66,6 +66,15 @@ class ModelTests(Cli):
         self.cli("model", "use", INT8)
         activated = self.state()
         self.assertEqual(INT8, activated[1])
+        question = "Sessions expire after 30 minutes of inactivity."
+        self.assertEqual(self.data("search", "a", question, "--mode", "semantic"),
+                         server.call("search", query=question, mode="semantic"))
+        (self.home / "indexes").rename(self.cwd / "missing-index")
+        self.assertEqual("missing", self.data("model", "info", INT8)[0]["indexStatus"])
+        self.cli("collection", "reindex", "a")
+        self.assertEqual("ready", self.data("model", "list")[0]["indexStatus"])
+        self.assertEqual("session.md", server.call("search", query=question, mode="semantic")["results"][0]["path"])
+        activated = self.state()
         self.cli("model", "remove", INT8, ok=False)
         self.assertTrue(self.data("model", "info", INT8)[0]["active"])
         self.cli("model", "install", self.models / "fp32-v1")
@@ -73,6 +82,8 @@ class ModelTests(Cli):
         calls = 0
         while process.poll() is None:
             self.assertEqual(1, len(server.call("search", query="Amsterdam", mode="keyword")["results"]))
+            hit = server.call("search", query=question, mode="semantic")["results"][0]
+            self.assertEqual("session.md", hit["path"])
             calls += 1
             time.sleep(0.02)
         out, err = process.communicate(timeout=60)
@@ -82,6 +93,8 @@ class ModelTests(Cli):
         self.assertEqual(FP32, final[1])
         self.assertNotEqual(activated[0], final[0])
         self.assertNotEqual(activated[2], final[2])
+        self.assertEqual(self.data("search", "a", question, "--mode", "semantic"),
+                         server.call("search", query=question, mode="semantic"))
         self.cli("model", "remove", INT8)
         (self.cwd / "offline").rename(self.docs)
         self.assertEqual(2, self.data("sync", "a")["unchanged"])

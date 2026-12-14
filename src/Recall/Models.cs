@@ -69,7 +69,7 @@ internal static partial class Program
 
     private static int ShowModels(ParseResult p, string? key) => Run(false, (store, models) =>
     {
-        ModelInfo[] items = models.List(store.State(), key);
+        ModelInfo[] items = models.List(store.State(), key, new Retrieval(store, new Corpus(store.Home)).IndexMissing);
         if (p.GetValue(Json))
         {
             WriteJson(items);

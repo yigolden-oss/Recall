@@ -29,6 +29,16 @@ public interface IIndex
 
 public sealed class Retrieval(IStore store, IIndex index, IModels? models = null)
 {
+    public bool IndexMissing => !index.Exists(store.State().Generation) && store.ChunkCount() > 0;
+
+    public Collection[] Collections()
+    {
+        Collection[] collections = store.Collections();
+        return IndexMissing
+            ? [.. collections.Select(c => c.Documents > 0 ? c with { IndexStatus = "missing" } : c)]
+            : collections;
+    }
+
     public SearchResult Search(string[] scope, string query, string? mode = null, int limit = 10)
     {
         if (string.IsNullOrWhiteSpace(query) || query.Length > 8192)
