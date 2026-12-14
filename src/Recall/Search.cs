@@ -34,7 +34,7 @@ internal static partial class Program
                 foreach (Citation c in result.Results)
                 {
                     string location = c.Page == null ? $"lines {c.FirstLine}–{c.LastLine}" : $"page {c.Page}";
-                    Console.WriteLine($"{c.Path} ({location}) {c.Heading} [{c.DocumentId} {c.ChunkId}]\n{c.Content}\n");
+                    Console.WriteLine($"{c.SourceName} / {c.Path} ({location}) {c.Heading} [{c.DocumentId} {c.ChunkId}]\n{c.Content}\n");
                 }
             }
             return 0;

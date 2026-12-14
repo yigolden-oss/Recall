@@ -42,7 +42,7 @@
             <section class="panel card">
                 <div class="row spaced">
                     <h2>Registered sources</h2>
-                    @if (Current.Sources.Any(s => s.Folder))
+                    @if (Api.CanManage && Current.Sources.Any(s => s.Folder))
                     {
                         <a class="inline-link" href="@State.Link("sync")">Preview sync <Glyph Value="@(new I.ArrowRight())" Size="16px" /></a>
                     }
@@ -54,10 +54,10 @@
                 else
                 {
                     <FluentDataGrid TGridItem="SourceView" ItemsProvider="Sources" GridTemplateColumns="minmax(0, 1fr) 122px" MultiLine="true" Class="sources" @key="Current">
-                        <TemplateColumn Title="Path">
+                        <TemplateColumn Title="Source name">
                             <span class="source">
                                 <Glyph Value="@(context.Folder ? (Icon)new I.Folder() : new I.Document())" Size="18px" />
-                                <span>@context.Root</span>
+                                <span>@context.Name</span>
                             </span>
                         </TemplateColumn>
                         <TemplateColumn Title="Scan">

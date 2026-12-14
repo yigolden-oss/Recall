@@ -161,17 +161,17 @@ else if (catalog != null)
     static string Size(CatalogItem item) => $"{item.Bytes / 1_000_000d:N0} MB";
 
     Task Install() => State.AskAsync(new("Install from folder", "Use a trusted local directory containing the manifest, ONNX graph, tokenizer and license. This validates the package without activating it.",
-        "Install", path => Api.Write("models/install", Json.OperationView, JsonContent.Create(new InstallModel(path), Json.InstallModel)),
+        "Install", (path, _) => Api.Write("models/install", Json.OperationView, JsonContent.Create(new InstallModel(path), Json.InstallModel)),
         Field: "Absolute package directory", Placeholder: "/home/alex/models/int8-v1", Success: "Model installed"));
 
     Task Download(CatalogItem item) => State.AskAsync(new("Download model?",
         $"Connect to Hugging Face to download {Size(item)} and verify the package locally? This will not activate the model.",
-        "Download", _ => Api.Write("models/download", Json.OperationView, JsonContent.Create(new DownloadModel(item.Key), Json.DownloadModel)),
+        "Download", (_, _) => Api.Write("models/download", Json.OperationView, JsonContent.Create(new DownloadModel(item.Key), Json.DownloadModel)),
         Detail: item.Key, Success: "Model installed"));
 
     Task Activate(ModelView model) => State.AskAsync(new("Activate model?", "Rebuild the index for all collections from stored text. Make sure you have room for both index generations. The current selection stays active until the rebuild succeeds.",
-        "Activate", _ => Api.Write($"models/{Uri.EscapeDataString(model.Key)}/use", Json.OperationView), Detail: model.Key, Success: "Model activated"));
+        "Activate", (_, _) => Api.Write($"models/{Uri.EscapeDataString(model.Key)}/use", Json.OperationView), Detail: model.Key, Success: "Model activated"));
 
     Task Remove(ModelView model) => State.AskAsync(new("Remove model?", "Delete this inactive user package from the workspace. Documents and the active index stay in place.",
-        "Remove model", _ => Api.Write($"models/{Uri.EscapeDataString(model.Key)}", Json.OperationView, delete: true), Detail: model.Key, Danger: true, Success: "Model removed"));
+        "Remove model", (_, _) => Api.Write($"models/{Uri.EscapeDataString(model.Key)}", Json.OperationView, delete: true), Detail: model.Key, Danger: true, Success: "Model removed"));
 }

@@ -4,14 +4,14 @@ public sealed record Record(Document Document, Chunk Chunk, float[]? Vector = nu
 public sealed record Replacement(string DocumentId, Record[] Records);
 public sealed record Candidate(string ChunkId, double Score);
 public sealed record Citation(string Collection, string DocumentId, string ChunkId, string Path, int Revision, string? Heading,
-    int? Page, int? FirstLine, int? LastLine, int Start, int End, string Content, string SourceId)
+    int? Page, int? FirstLine, int? LastLine, int Start, int End, string Content, string SourceId, string SourceName)
 {
     public static Citation From(Record record)
     {
         Document d = record.Document;
         Passage p = record.Chunk.Passage;
         return new(d.Collection, d.DocumentId, record.Chunk.Id, d.Path, d.Revision, p.Heading, p.Page, p.FirstLine, p.LastLine,
-            p.Start, p.End, p.Text, d.SourceId);
+            p.Start, p.End, p.Text, d.SourceId, d.SourceName);
     }
 }
 

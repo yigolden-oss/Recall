@@ -29,7 +29,7 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
         app.MapPost(CollectionRoute + "/search", SearchAsync).AllowAnonymous();
         MapManagement(app);
         MapModels(app);
-        app.MapPost(CollectionRoute + "/sync/preview", PreviewAsync).AllowAnonymous();
+        app.MapPost(CollectionRoute + "/sync/preview", PreviewAsync);
         app.MapPost(CollectionRoute + "/sync", SyncAsync);
     }
 
@@ -37,16 +37,13 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
         => store.Collections().SingleOrDefault(x => x.Id == collectionId) ?? throw ApiFailure.Missing("Collection");
 
     private static CollectionView View(Collection c) => new(c.Id, c.Name, c.Documents, c.Pending, c.IndexStatus,
-        [.. c.Sources.Select(s => new SourceView(s.Id, s.Root, s.Folder, s.ScanStatus))]);
+        [.. c.Sources.Select(s => new SourceView(s.Id, s.Name, s.Folder, s.ScanStatus))]);
 
-    private static string FullPath(Source source, Document document)
-        => source.Folder ? Path.Combine(source.Root, document.Path) : source.Root;
-
-    private static DocumentView View(Document d, Source source)
-        => new(d.DocumentId, d.SourceId, d.Path, FullPath(source, d), d.Title, d.Revision, d.Hash, d.Processing);
+    private static DocumentView View(Document d)
+        => new(d.DocumentId, d.SourceId, d.Path, d.SourceName, d.Title, d.Revision, d.Hash, d.Processing);
 
     private static Hit View(Citation c) => new(c.Collection, c.DocumentId, c.ChunkId, c.Path, c.Revision, c.Heading, c.Page,
-        c.FirstLine, c.LastLine, c.Start, c.End, c.Content, c.SourceId);
+        c.FirstLine, c.LastLine, c.Start, c.End, c.Content, c.SourceId, c.SourceName);
 
     private static int Number(HttpRequest request, string name, int fallback, int min = 0, int max = int.MaxValue)
     {
@@ -92,23 +89,22 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
     private IResult Documents(HttpRequest request, string collectionId)
     {
         using var store = new Store(home, false);
-        Dictionary<string, Source> sources = Require(store, collectionId).Sources.ToDictionary(s => s.Id);
+        Require(store, collectionId);
         int offset = Number(request, "offset", 0);
         int limit = Number(request, "limit", 50, 1, 100);
         (Document[] items, int total) = store.FilteredDocuments(collectionId, request.Query["filter"].ToString(), offset, limit);
-        DocumentView[] documents = [.. items.Select(d => View(d, sources.GetValueOrDefault(d.SourceId) ?? throw ApiFailure.Stale()))];
+        DocumentView[] documents = [.. items.Select(View)];
         return TypedResults.Json(new DocumentList(documents, total, offset + items.Length < total ? offset + items.Length : null), Json.DocumentList);
     }
 
     private IResult DocumentText(HttpRequest request, string collectionId, string id)
     {
         using var store = new Store(home, false);
-        Collection collection = Require(store, collectionId);
+        Require(store, collectionId);
         int? expected = request.Query.ContainsKey("revision") ? Number(request, "revision", 0, 1) : null;
         DocumentRange range = store.Range([collectionId], id, Number(request, "offset", 0), Number(request, "length", 32768, 1, 32768), expected)
             ?? throw ApiFailure.Missing("Document");
-        Source source = collection.Sources.SingleOrDefault(s => s.Id == range.Document.SourceId) ?? throw ApiFailure.Stale();
-        return TypedResults.Json(new DocumentSlice(View(range.Document, source), range.Offset, range.Length, range.TotalLength, range.Content),
+        return TypedResults.Json(new DocumentSlice(View(range.Document), range.Offset, range.Length, range.TotalLength, range.Content),
             Json.DocumentSlice);
     }
 

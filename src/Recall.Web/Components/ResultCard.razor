@@ -5,7 +5,7 @@
         <FileIcon Name="@Item.Path" />
         <div class="row-text">
             <h2><a href="@Link">@Item.Path</a></h2>
-            <p class="muted">Rev @Item.Revision · @Reference(Item) @if (Item.Heading != null) { <span>· @Item.Heading</span> }</p>
+            <p class="muted">@Item.SourceName · Rev @Item.Revision · @Reference(Item) @if (Item.Heading != null) { <span>· @Item.Heading</span> }</p>
         </div>
         <a class="inline-link" href="@Link">Open document <Glyph Value="@(new I.ArrowRight())" Size="16px" /></a>
     </div>
@@ -59,7 +59,7 @@
         if (!State.Search.JsonVisible.Remove(Item.ChunkId)) State.Search.JsonVisible.Add(Item.ChunkId);
     }
 
-    Task Copy() => State.CopyAsync($"{Item.Collection} / {Item.Path} (rev {Item.Revision}, {Reference(Item)}) {Item.Heading}\n{Item.Content}\n[{Item.DocumentId} {Item.ChunkId}]", "Citation");
+    Task Copy() => State.CopyAsync($"{Item.Collection} / {Item.SourceName} / {Item.Path} (rev {Item.Revision}, {Reference(Item)}) {Item.Heading}\n{Item.Content}\n[{Item.DocumentId} {Item.ChunkId}]", "Citation");
 
     async Task Expand()
     {

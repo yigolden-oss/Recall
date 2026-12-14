@@ -427,6 +427,11 @@ dd { overflow-wrap: anywhere; }
 .scroll { overflow: auto; min-height: 0; padding-bottom: 4px; }
 .info-grid { display: grid; grid-template-columns: minmax(0, 1.26fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .stack { display: flex; flex-direction: column; gap: 18px; }
+.sync-form { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr auto; gap: 14px; align-items: end; }
+.sync-form .button { min-height: 38px; }
+@media (max-width: 850px) {
+    .sync-form { grid-template-columns: minmax(0, 1fr); }
+}
 .card { display: flex; flex-direction: column; gap: 18px; padding: 24px; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
 .card.row { flex-direction: row; }
 .card .row { gap: 12px; }
@@ -455,10 +460,6 @@ dd { overflow-wrap: anywhere; }
 
 /* Folder review */
 @media (max-width: 480px) {
-    .sync-head .actions > button:first-child { border-color: transparent; box-shadow: none; background: transparent; padding: 0 8px; }
-    .sync-head .actions > button:first-child:hover { background: var(--hover); }
-    .sync-head .actions > button:first-child span { display: none; }
-    .sync-head .actions > button { font-size: 13px; padding: 0 10px; }
 }
 .stack.scroll > * { flex: none; }
 .totals { grid-template-columns: repeat(5, minmax(0,1fr)); border-bottom: 0; padding-bottom: 0; }

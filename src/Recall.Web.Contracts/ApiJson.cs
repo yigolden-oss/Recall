@@ -19,6 +19,7 @@ public sealed record ApiError(string Code, string Message);
 [JsonSerializable(typeof(PassageContext))]
 [JsonSerializable(typeof(CreateCollection))]
 [JsonSerializable(typeof(AddSource))]
+[JsonSerializable(typeof(UpdateFile))]
 [JsonSerializable(typeof(OperationView))]
 [JsonSerializable(typeof(PreviewRequest))]
 [JsonSerializable(typeof(SyncRequest))]

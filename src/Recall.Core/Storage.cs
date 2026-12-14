@@ -1,8 +1,41 @@
 namespace Recall.Core;
 
-public sealed record Source(string Id, string Root, bool Folder, string? ScanStatus);
+public sealed record Source(string Id, string Name, bool Folder, string? ScanStatus)
+{
+    public static string ValidateName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name is "." or ".." ||
+            name.Any(c => char.IsControl(c) || c is '/' or '\\' or ':'))
+        {
+            throw new ArgumentException("Provide a source name without path separators, colons, control characters or surrounding whitespace.");
+        }
+
+        return name;
+    }
+
+    public static void ValidatePath(string path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Any(c => char.IsControl(c) || c is '\\' or ':') ||
+            path.Split('/').Any(part => part is "" or "." or ".."))
+        {
+            throw new ArgumentException("Expected a portable, source-relative document path.");
+        }
+    }
+}
+
 public sealed record Collection(string Id, string Name, int Documents, int Pending, Source[] Sources)
 {
+    public Source Folder(string? name)
+    {
+        Source[] matches = [.. Sources.Where(s => s.Folder && (name == null || s.Name == name))];
+        return matches.Length switch
+        {
+            1 => matches[0],
+            0 => throw new ArgumentException(name == null ? "No folder sources. Add a folder first." : $"Unknown folder source '{name}'."),
+            _ => throw new ArgumentException("Select a folder with --source <name>. Run recall collection info to list sources.")
+        };
+    }
+
     public string IndexStatus { get; init; } = Pending == 0 ? "ready" : "pending";
 }
 public sealed record Profile(string Key, string Fingerprint);

@@ -33,7 +33,7 @@ class ModelTests(Cli):
     def test_interrupted_activation(self):
         self.cli("model", "install", self.models / "int8-v1")
         (self.docs / "long.txt").write_text("Starfruit grows in a tropical climate. " * 3000)
-        self.cli("sync", "a")
+        self.cli("sync", "a", self.docs)
         before = self.state()
         original = self.data("search", "a", "Amsterdam")
         self.docs.rename(self.cwd / "offline")
@@ -97,9 +97,9 @@ class ModelTests(Cli):
                          server.call("search", query=question, mode="semantic"))
         self.cli("model", "remove", INT8)
         (self.cwd / "offline").rename(self.docs)
-        self.assertEqual(2, self.data("sync", "a")["unchanged"])
+        self.assertEqual(2, self.data("sync", "a", self.docs)["unchanged"])
         (self.docs / "travel.txt").write_text("The ferry departs at midday.")
-        self.assertEqual(1, self.data("sync", "a")["updated"])
+        self.assertEqual(1, self.data("sync", "a", self.docs)["updated"])
         self.assertEqual(1, len(server.call("search", query="ferry", mode="keyword")["results"]))
         active = self.home / "models" / MODEL / "fp32-v1"
         active.rename(self.cwd / "absent")

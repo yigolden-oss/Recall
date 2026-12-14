@@ -44,17 +44,17 @@ class Recovery(Cli):
             return {p: hashlib.sha256(p.read_bytes()).digest() for p in self.home.rglob("*") if p.is_file()}
 
         state = snapshot()
-        self.cli("sync", "a", "--dry-run")
+        self.cli("sync", "a", docs, "--dry-run")
         self.assertEqual(state, snapshot())
         self.assertEqual(1, self.data("collection", "info", "a")["pending"])
-        self.cli("sync", "a")
+        self.cli("sync", "a", docs)
         result = self.data("search", "a", "afterchange")
         self.assertEqual(1, len(result["results"]))
         self.assertFalse(result["incomplete"])
         with sqlite3.connect(self.home / "recall.db") as db:
             db.execute("CREATE TRIGGER fail_ack BEFORE DELETE ON pending BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
         path.write_text("newrevision")
-        self.cli("sync", "a", ok=False)
+        self.cli("sync", "a", docs, ok=False)
         self.assertTrue(self.data("search", "a", "newrevision")["incomplete"])
         with sqlite3.connect(self.home / "recall.db") as db:
             db.execute("DROP TRIGGER fail_ack")
@@ -87,9 +87,11 @@ class Recovery(Cli):
 
     def test_missing_index(self):
         self.cli("collection", "create", "a")
-        path = self.cwd / "guide.txt"
+        docs = self.cwd / "docs"
+        docs.mkdir()
+        path = docs / "guide.txt"
         path.write_text("Moonstone")
-        self.cli("add", "a", path)
+        self.cli("add", "a", docs)
         path.unlink()
         expected = self.data("search", "a", "Moonstone")
         server = Server(self, "--all")
@@ -99,9 +101,9 @@ class Recovery(Cli):
         self.assertEqual("missing", self.data("collection", "list")[0]["indexStatus"])
         self.assertEqual("missing", server.call("list_collections")[0]["indexStatus"])
         self.assertTrue(server.call("search", query="Moonstone")["incomplete"])
-        self.cli("sync", "a", "--dry-run")
+        self.cli("sync", "a", docs, "--dry-run")
         self.assertFalse(indexes.exists())
-        self.cli("sync", "a")
+        self.cli("sync", "a", docs)
         self.assertEqual("ready", self.data("collection", "info", "a")["indexStatus"])
         self.assertEqual("ready", server.call("list_collections")[0]["indexStatus"])
         self.assertEqual(expected, server.call("search", query="Moonstone"))
@@ -127,7 +129,7 @@ class Recovery(Cli):
                 else:
                     files[path] = f"UID{i}token label common r{iteration}"
                     path.write_text(files[path])
-            self.cli("sync", "a", "--prune")
+            self.cli("sync", "a", root, "--prune")
             docs = server.call("search", mode="keyword", query="common", limit=200)["results"]
             self.assertEqual(len(files), len(docs))
             self.assertEqual(files, {root / d["path"]: d["content"] for d in docs})

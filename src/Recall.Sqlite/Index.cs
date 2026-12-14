@@ -18,8 +18,8 @@ public sealed partial class Store
 
     private static int? Number(SqliteDataReader r, int column) => r.IsDBNull(column) ? null : r.GetInt32(column);
 
-    private static Record ReadRecord(SqliteDataReader r) => new(ReadDocument(r), new Chunk(r.GetString(9), r.GetInt32(10),
-        new Passage(r.GetInt32(11), r.GetInt32(12), Optional(r, 13), Number(r, 14), Number(r, 15), Number(r, 16), r.GetString(17))));
+    private static Record ReadRecord(SqliteDataReader r) => new(ReadDocument(r), new Chunk(r.GetString(10), r.GetInt32(11),
+        new Passage(r.GetInt32(12), r.GetInt32(13), Optional(r, 14), Number(r, 15), Number(r, 16), Number(r, 17), r.GetString(18))));
 
     public Record[] Records(string documentId)
         => [.. Query(SelectRecords + "d.id=$id ORDER BY k.ordinal", ReadRecord, ("$id", documentId))];
@@ -50,7 +50,7 @@ public sealed partial class Store
             {
                 throw new RevisionChangedException();
             }
-            string text = r.GetString(9);
+            string text = r.GetString(10);
             if (offset > text.Length || (offset < text.Length && char.IsLowSurrogate(text[offset])))
             {
                 throw new ArgumentException("Offset must be a character boundary inside the document.");
@@ -78,8 +78,8 @@ public sealed partial class Store
 
     public Stored Load(string documentId)
         => One("SELECT " + Columns + ",d.text,d.locations" + FromDocuments + " WHERE d.id=$id", r =>
-            new Stored(ReadDocument(r), new Extracted(r.GetString(9),
-                JsonSerializer.Deserialize(r.GetString(10), StorageJson.Default.SectionArray)!)), ("$id", documentId));
+            new Stored(ReadDocument(r), new Extracted(r.GetString(10),
+                JsonSerializer.Deserialize(r.GetString(11), StorageJson.Default.SectionArray)!)), ("$id", documentId));
 
     // Connection-private tables disappear on rollback, crash or close. The active
     // tables stay readable throughout tokenization and inference.

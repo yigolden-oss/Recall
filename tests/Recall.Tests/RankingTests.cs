@@ -34,7 +34,7 @@ public class RankingTests
             }
 
             a = db.Require("a");
-            Assert.AreEqual(260, ingestion.Sync(a, false, false).Added);
+            Assert.AreEqual(260, ingestion.Sync(a, folder.FullName, false, false).Added);
             service.Drain();
             var retrieval = new Retrieval(db, index, encoder);
             for (int i = 0; i < 18; i++)

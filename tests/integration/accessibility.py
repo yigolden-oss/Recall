@@ -82,6 +82,8 @@ class Accessibility(BrowserCase):
                     page.get_by_label("Query").press("Enter")
                     self.audit(page, "search", page.locator(".result"))
                     navigate("Sync")
+                    page.get_by_label("Absolute folder path").fill(str(folder))
+                    page.get_by_role("button", name="Preview", exact=True).click()
                     self.audit(page, "sync", page.locator(".review"))
                     navigate("Collection")
                     self.audit(page, "collection", page.locator(".info-grid"))

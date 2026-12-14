@@ -14,19 +14,19 @@ internal partial class StorageJson : JsonSerializerContext;
 public sealed partial class Store
 {
     public void Register(string collectionId, Source source) => Execute("""
-        INSERT INTO sources(id,collection,root,folder) VALUES($s,$c,$root,$folder) ON CONFLICT(id) DO NOTHING
-        """, ("$s", source.Id), ("$c", collectionId), ("$root", source.Root), ("$folder", source.Folder));
+        INSERT INTO sources(id,collection,name,folder) VALUES($s,$c,$name,$folder) ON CONFLICT(id) DO NOTHING
+        """, ("$s", source.Id), ("$c", collectionId), ("$name", source.Name), ("$folder", source.Folder));
 
     public void ScanStatus(Source source, string status)
         => Execute("UPDATE sources SET status=$status WHERE id=$id AND status IS NOT $status", ("$status", status), ("$id", source.Id));
 
-    private const string Columns = "c.id,c.name,d.id,d.source,d.path,d.title,d.revision,d.hash,d.processing";
-    private const string FromDocuments = " FROM documents d JOIN collections c ON c.id=d.collection ";
+    private const string Columns = "c.id,c.name,d.id,d.source,d.path,d.title,d.revision,d.hash,d.processing,s.name";
+    private const string FromDocuments = " FROM documents d JOIN collections c ON c.id=d.collection JOIN sources s ON s.id=d.source ";
     private const string Scope = " c.id IN (SELECT value FROM json_each($scope)) ";
     private static (string, object?) Allowed(string[] ids) => ("$scope", JsonSerializer.Serialize(ids, StorageJson.Default.StringArray));
 
     private static Document ReadDocument(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
-        r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetString(7), r.GetString(8));
+        r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetString(7), r.GetString(8), r.GetString(9));
 
     public Document[] Documents(string[] scope, int offset = 0, int limit = int.MaxValue)
         => [.. Query("SELECT " + Columns + FromDocuments + " WHERE " + Scope + " ORDER BY c.name,d.path,d.id LIMIT $limit OFFSET $offset",
@@ -39,15 +39,14 @@ public sealed partial class Store
     public (Document[] Items, int Total) FilteredDocuments(string collectionId, string filter, int offset, int limit)
     {
         const string Filtered = FromDocuments + """
-             JOIN sources s ON s.id=d.source
-             WHERE d.collection=$id AND instr(lower(CASE WHEN s.folder THEN rtrim(s.root, '/') || '/' || d.path ELSE s.root END),lower($filter))>0
+             WHERE d.collection=$id AND instr(lower(s.name || '/' || d.path),lower($filter))>0
             """;
         // A short read transaction keeps the page and count consistent during CLI writes.
         Execute("BEGIN");
         try
         {
             int count = One("SELECT count(*)" + Filtered, r => r.GetInt32(0), ("$id", collectionId), ("$filter", filter));
-            List<Document> page = Query("SELECT " + Columns + Filtered + " ORDER BY d.path,s.root,d.id LIMIT $limit OFFSET $offset",
+            List<Document> page = Query("SELECT " + Columns + Filtered + " ORDER BY d.path,s.name,d.id LIMIT $limit OFFSET $offset",
                 ReadDocument, ("$id", collectionId), ("$filter", filter), ("$limit", limit), ("$offset", offset));
             return ([.. page], count);
         }

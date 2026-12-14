@@ -27,7 +27,7 @@
                 <FileIcon Name="@doc.Path" />
                 <div class="row-text">
                     <h2 title="@FileName(doc.Path)">@FileName(doc.Path)</h2>
-                    <span class="path truncate" title="@doc.FullPath" dir="rtl"><bdi>@doc.FullPath</bdi></span>
+                    <span class="path truncate" title="@doc.DisplayPath" dir="rtl"><bdi>@doc.DisplayPath</bdi></span>
                 </div>
                 <span class="badge"><i class="dot"></i><span><span class="stored-label">Stored · </span>rev @doc.Revision</span></span>
                 @if (hit == null && Markdown)
@@ -36,7 +36,7 @@
                         <Glyph Value="@(plain ? (Icon)new I.BookOpen() : new I.Code())" Size="18px" />
                     </button>
                 }
-                <button class="icon copy-path" aria-label="Copy source path" title="Copy source path" @onclick="@(() => State.CopyAsync(doc.FullPath, "Path"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
+                <button class="icon copy-path" aria-label="Copy source path" title="Copy source path" @onclick="@(() => State.CopyAsync(doc.DisplayPath, "Path"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
             </div>
         </div>
         <div class="read-scroll" tabindex="0" aria-label="Stored document text">
@@ -70,7 +70,7 @@
                 <summary><Glyph Value="@(new I.Info())" Size="18px" /><span class="full-label">Document details</span><span class="short-label">Details</span><Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
                 <dl>
                     <dt>Title</dt><dd>@doc.Title</dd>
-                    <dt>Path</dt><dd>@doc.FullPath <button class="inline-link compact-copy" @onclick="@(() => State.CopyAsync(doc.FullPath, "Path"))">Copy path</button></dd>
+                    <dt>Path</dt><dd>@doc.DisplayPath <button class="inline-link compact-copy" @onclick="@(() => State.CopyAsync(doc.DisplayPath, "Path"))">Copy path</button></dd>
                     <dt>Document ID</dt><dd>@doc.DocumentId</dd>
                     <dt>Source ID</dt><dd>@doc.SourceId</dd>
                     <dt>SHA-256</dt><dd>@doc.Hash</dd>

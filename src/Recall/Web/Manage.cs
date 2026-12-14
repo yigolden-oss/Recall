@@ -21,7 +21,7 @@ internal sealed partial class LibraryApi
         app.MapDelete(CollectionRoute, Delete);
         app.MapPost(CollectionRoute + "/reindex", Reindex);
         app.MapPost(CollectionRoute + "/sources", ImportAsync);
-        app.MapPost(DocumentsRoute + "/{id}/update", Update);
+        app.MapPost(DocumentsRoute + "/{id}/update", UpdateAsync);
         app.MapDelete(DocumentsRoute + "/{id}", Remove);
     }
 
@@ -62,6 +62,7 @@ internal sealed partial class LibraryApi
     {
         AddSource input = await ApiFailure.ReadAsync(context.Request, Json.AddSource);
         string path = Absolute(input.Path);
+        string name = Source.ValidateName(input.Source ?? Path.GetFileName(path));
         return _writes.Start(context.Response, store =>
         {
             Collection collection = Require(store, collectionId);
@@ -78,13 +79,13 @@ internal sealed partial class LibraryApi
             {
                 throw new ArgumentException("Choose Markdown, text or a PDF with extractable text.");
             }
-            return new(path, folder ? "Importing folder" : "Adding file", work =>
+            return new(name, folder ? "Importing folder" : "Adding file", work =>
             {
-                Changes changes = work.Ingest.Add(collection, path);
+                Changes changes = work.Ingest.Add(collection, path, name);
                 Document? added = null;
                 if (!folder && changes.Failed == 0)
                 {
-                    Source source = Require(work.Store, collectionId).Sources.Single(s => s.Root == path);
+                    Source source = Require(work.Store, collectionId).Sources.Single(s => s.Name == name);
                     added = work.Store.Documents([collectionId]).Single(d => d.SourceId == source.Id);
                 }
                 work.Imported(changes, added);
@@ -102,17 +103,20 @@ internal sealed partial class LibraryApi
         return doc;
     }
 
-    private IResult Update(HttpContext context, string collectionId, string id)
-        => _writes.Start(context.Response, store =>
+    private async Task<IResult> UpdateAsync(HttpContext context, string collectionId, string id)
+    {
+        string path = Absolute((await ApiFailure.ReadAsync(context.Request, Json.UpdateFile)).Path);
+        return _writes.Start(context.Response, store =>
         {
             Collection collection = Require(store, collectionId);
             Document doc = Tracked(store, context, collectionId, id);
             return new(doc.Path, "Updating from file", work =>
             {
-                Changes changes = work.Ingest.Update(collection, doc);
+                Changes changes = work.Ingest.Update(collection, doc, path);
                 work.Imported(changes, work.Store.FindDocument(collectionId, id));
             });
         });
+    }
 
     private IResult Remove(HttpContext context, string collectionId, string id)
         => _writes.Start(context.Response, store =>

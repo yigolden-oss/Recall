@@ -66,11 +66,11 @@ else
                     @foreach (var doc in page.Documents)
                     {
                         <a @key="doc.DocumentId" class="record" aria-current="@(Selected == doc.DocumentId ? "true" : null)"
-                           href="@State.Link("documents/" + doc.DocumentId)" title="@doc.FullPath" @onclick="@(() => Select(doc.DocumentId))">
+                           href="@State.Link("documents/" + doc.DocumentId)" title="@doc.DisplayPath" @onclick="@(() => Select(doc.DocumentId))">
                             <FileIcon Name="@doc.Path" />
                             <span class="row-text">
                                 <strong class="truncate">@FileName(doc.Path)</strong>
-                                <span class="truncate path" dir="rtl"><bdi>@Parent(doc.FullPath)</bdi></span>
+                                <span class="truncate path" dir="rtl"><bdi>@Parent(doc.DisplayPath)</bdi></span>
                             </span>
                             <span class="rev">rev @doc.Revision</span>
                         </a>
@@ -113,7 +113,7 @@ else
     bool loading, restore, reveal;
     int request, refresh;
     string? Selected => DocumentId ?? Memory.Selected;
-    bool HasFolders => Current.Sources.Any(s => s.Folder);
+    bool HasFolders => Api.CanManage && Current.Sources.Any(s => s.Folder);
 
     protected override async Task OnInitializedAsync()
     {

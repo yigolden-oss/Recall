@@ -57,8 +57,8 @@ class Offline(Cli):
         (folder / "session.md").write_text("# Storage\n" + revised)
         (folder / "third.txt").write_text("Dolphins use echolocation to locate prey.")
         verify(server, original, "session.md")
-        self.cli("sync", "work")
-        self.assertEqual(3, self.data("sync", "work")["unchanged"])
+        self.cli("sync", "work", folder)
+        self.assertEqual(3, self.data("sync", "work", folder)["unchanged"])
         self.assertEqual(3, len(self.data("list", "work")))
         verify(server, revised, "session.md")
         hit = server.call("search", query=revised)["results"][0]
@@ -137,7 +137,7 @@ class WebOffline(Web):
                         self.api("/collections")
                         self.api("/models")
                         self.api(c + "/documents")
-                        self.api(c + "/sync/preview", "POST", {})
+                        self.api(c + "/sync/preview", "POST", {"path": str(folder)}, self.token)
                         self.api("/models/download", "POST", {"key": INT8}, status=401)
                         self.api("/models/download", "POST", {"key": "unknown@1"}, self.token, status=400)
                         if disabled:

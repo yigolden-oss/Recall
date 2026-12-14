@@ -6,6 +6,8 @@ namespace Recall.Sqlite;
 
 public sealed partial class Store : IStore, IDisposable
 {
+    public const int SchemaVersion = 1;
+    private const int ApplicationId = 0x5245434c; // RECL
     private readonly SqliteConnection _db;
     public Workspace Home { get; }
 
@@ -50,13 +52,15 @@ public sealed partial class Store : IStore, IDisposable
                 Transaction(() =>
                 {
                     Execute(Schema);
+                    Execute($"PRAGMA application_id={ApplicationId}");
+                    Execute($"PRAGMA user_version={SchemaVersion}");
                     Execute("INSERT INTO state VALUES(1,$gen,0,$key,$fingerprint,$warning)",
                         ("$gen", Id.New("generation")), ("$key", profile?.Key), ("$fingerprint", profile?.Fingerprint), ("$warning", warning));
                 });
             }
-            else if (version != 1)
+            else if (version != SchemaVersion || One("PRAGMA application_id", r => r.GetInt32(0)) != ApplicationId)
             {
-                throw new InvalidOperationException($"Unsupported Recall database version {version}.");
+                throw new InvalidOperationException($"Unsupported Recall database (version {version}). Use a new RECALL_HOME for this build.");
             }
         }
         catch
@@ -133,9 +137,9 @@ public sealed partial class Store : IStore, IDisposable
     {
         List<(string Id, string Name, int Count, int Pending, Source? Source)> rows = Query("""
             SELECT c.id,c.name,(SELECT count(*) FROM documents WHERE collection=c.id),
-                (SELECT count(*) FROM pending WHERE collection=c.id),s.id,s.root,s.folder,s.status
+                (SELECT count(*) FROM pending WHERE collection=c.id),s.id,s.name,s.folder,s.status
             FROM collections c LEFT JOIN sources s ON s.collection=c.id
-            ORDER BY c.name,s.root
+            ORDER BY c.name,s.name
             """, r => (Id: r.GetString(0), Name: r.GetString(1), Count: r.GetInt32(2), Pending: r.GetInt32(3),
             Source: r.IsDBNull(4) ? null : new Source(r.GetString(4), r.GetString(5), r.GetBoolean(6), Optional(r, 7))));
         return [.. rows.GroupBy(x => (x.Id, x.Name, x.Count, x.Pending))
@@ -157,7 +161,7 @@ public sealed partial class Store : IStore, IDisposable
         CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL) STRICT;
         CREATE TABLE sources(
           id TEXT PRIMARY KEY, collection TEXT NOT NULL REFERENCES collections ON DELETE CASCADE,
-          root TEXT NOT NULL, folder INTEGER NOT NULL, status TEXT, UNIQUE(collection,root), UNIQUE(collection,id)
+          name TEXT NOT NULL, folder INTEGER NOT NULL, status TEXT, UNIQUE(collection,name), UNIQUE(collection,id)
         ) STRICT;
         CREATE TABLE documents(
           id TEXT PRIMARY KEY, collection TEXT NOT NULL, source TEXT NOT NULL, path TEXT NOT NULL,
@@ -180,6 +184,5 @@ public sealed partial class Store : IStore, IDisposable
           document TEXT NOT NULL, revision INTEGER NOT NULL, deleted INTEGER NOT NULL
         ) STRICT;
         CREATE INDEX pending_collection ON pending(collection);
-        PRAGMA user_version=1;
         """;
 }

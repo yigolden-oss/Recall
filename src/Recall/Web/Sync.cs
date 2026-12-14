@@ -14,16 +14,16 @@ internal sealed partial class LibraryApi
 {
     private readonly SemaphoreSlim _scan = new(1);
 
-    private static SyncReview Review(Store store, Collection collection, bool prune)
+    private static SyncReview Review(Store store, Collection collection, string path, string? name, bool prune)
     {
         using var models = new Models(store.Home);
         var decisions = new List<FileDecision>();
-        Changes changes = Program.Ingest(store, models).Sync(collection, true, prune, decisions);
-        ILookup<string, PathChange> paths = decisions.ToLookup(d => d.SourceId, d =>
-            new PathChange(d.Path, d.Action, d.DocumentId, d.Revision, d.Hash, d.Processing, d.Error));
-        SourceReview[] sources = [.. collection.Sources.Where(s => s.Folder)
-            .Select(s => new SourceReview(s.Id, s.Root, [.. paths[s.Id].OrderBy(p => p.Path, StringComparer.Ordinal)]))];
-        var review = new SyncReview("", collection.Id, prune, WriteContext.Summary(changes), sources);
+        Source source = collection.Folder(name);
+        Changes changes = Program.Ingest(store, models).Sync(collection, path, true, prune, source.Name, decisions);
+        PathChange[] paths = [.. decisions.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d =>
+            new PathChange(d.Path, d.Action, d.DocumentId, d.Revision, d.Hash, d.Processing, d.Error))];
+        var review = new SyncReview("", collection.Id, prune, WriteContext.Summary(changes),
+            [new SourceReview(source.Id, source.Name, path, paths)]);
         byte[] digest = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(review, Json.SyncReview));
         return review with { Digest = Convert.ToHexStringLower(digest) };
     }
@@ -39,7 +39,7 @@ internal sealed partial class LibraryApi
         {
             using FileStream guard = Workspace.OpenLock(Path.Combine(home.Home, "writer.lock"), false, false, timeout: 0);
             using var store = new Store(home, false, snapshot: true);
-            return TypedResults.Json(Review(store, Require(store, collectionId), input.Prune), Json.SyncReview);
+            return TypedResults.Json(Review(store, Require(store, collectionId), Absolute(input.Path), input.Source, input.Prune), Json.SyncReview);
         }
         finally
         {
@@ -52,20 +52,21 @@ internal sealed partial class LibraryApi
         SyncRequest input = await ApiFailure.ReadAsync(context.Request, Json.SyncRequest);
         if (string.IsNullOrEmpty(input.Digest))
         {
-            throw new ArgumentException("Preview the registered folders before applying changes.");
+            throw new ArgumentException("Preview the folder before applying changes.");
         }
         return _writes.Start(context.Response, store =>
         {
             Collection collection = Require(store, collectionId);
-            SyncReview current = Review(store, collection, input.Prune);
+            string path = Absolute(input.Path);
+            SyncReview current = Review(store, collection, path, input.Source, input.Prune);
             if (current.Digest != input.Digest)
             {
-                throw new ApiFailure(409, "plan_changed", "The folders changed since the preview. Refresh the preview and review the paths again.");
+                throw new ApiFailure(409, "plan_changed", "The folder changed since the preview. Refresh the preview and review the paths again.");
             }
             var approved = current.Sources.SelectMany(s => s.Paths).Where(p => p.Action == "removed")
                 .Select(p => p.DocumentId!).ToHashSet(StringComparer.Ordinal);
-            return new(collection.Name, "Syncing folders", work =>
-                work.Imported(work.Ingest.Sync(collection, false, input.Prune, approvedRemovals: approved)));
+            return new(collection.Name, "Syncing folder", work =>
+                work.Imported(work.Ingest.Sync(collection, path, false, input.Prune, input.Source, approvedRemovals: approved)));
         });
     }
 }

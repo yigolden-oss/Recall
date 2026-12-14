@@ -45,7 +45,7 @@ class BrowserCase(Web):
             if route.request.headers.get("referer") not in (None, self.origin + "/"):
                 self.errors.append("Unexpected path or query in a referrer")
             if "authorization" in route.request.headers:
-                write = route.request.method in ("POST", "DELETE") and not url.path.endswith(("/search", "/sync/preview"))
+                write = route.request.method in ("POST", "DELETE") and not url.path.endswith("/search")
                 if url.path != "/api/access" and not write:
                     self.errors.append("Unexpected credential on a read or asset request")
             route.continue_()
@@ -189,7 +189,7 @@ class Browser(BrowserCase):
     def confirm(self, page, action, value=None):
         dialog = page.locator(".prompt-content")
         if value is not None:
-            dialog.locator("input").fill(str(value))
+            dialog.locator("input").first.fill(str(value))
         dialog.get_by_role("button", name=action, exact=True).click()
         expect(dialog).to_have_count(0)
 
@@ -209,7 +209,7 @@ class Browser(BrowserCase):
             expect(page.locator(".prose")).to_have_text("Only the stored version")
             note.write_text("Revised")
             page.get_by_text("Update from file", exact=True).click()
-            self.confirm(page, "Update from file")
+            self.confirm(page, "Update from file", note)
             expect(page.locator(".prose")).to_have_text("Revised")
             page.get_by_label("Remove document", exact=True).click()
             expect(page.get_by_role("button", name="Cancel")).to_be_focused()
@@ -281,14 +281,18 @@ class Browser(BrowserCase):
         (folder / "2.txt").write_text("updated")
         with self.serve():
             read = self.open(False)
-            read.get_by_role("link", name="Preview sync", exact=True).click()
-            expect(read.locator(".path-row.missing")).to_have_count(1)
-            expect(read.locator(".review .metadata .path-row")).to_have_count(0)
-            read.get_by_text("Unchanged files").click()
-            expect(read.locator(".review .metadata .path-row")).to_contain_text("1.txt")
+            read.locator(".tab-row").get_by_text("Sync", exact=True).click()
+            expect(read.get_by_text("Management access required")).to_be_visible()
+            expect(read.locator(".sync-form")).to_have_count(0)
             expect(read.get_by_text("Apply sync", exact=True)).to_have_count(0)
             page = self.open()
             page.get_by_role("link", name="Preview sync", exact=True).click()
+            page.get_by_label("Absolute folder path").fill(str(folder))
+            page.get_by_role("button", name="Preview", exact=True).click()
+            expect(page.locator(".path-row.missing")).to_have_count(1)
+            expect(page.locator(".review .metadata .path-row")).to_have_count(0)
+            page.get_by_text("Unchanged files").click()
+            expect(page.locator(".review .metadata .path-row")).to_contain_text("1.txt")
             expect(page.locator(".path-row.updated")).to_have_count(1)
             page.get_by_label("Remove missing files").check()
             expect(page.locator(".path-row.removed")).to_have_count(1)
@@ -300,12 +304,12 @@ class Browser(BrowserCase):
             expect(page.locator(".prompt-content .alert")).to_contain_text("changed since")
             page.get_by_text("Cancel", exact=True).click()
             self.assertEqual(len(self.data("list", "Library")), 3)
-            page.get_by_text("Refresh preview").click()
+            page.get_by_role("button", name="Preview", exact=True).click()
             expect(page.locator(".path-row.removed")).to_have_count(2)
             page.get_by_text("Apply sync", exact=True).click()
             self.confirm(page, "Apply and remove")
             expect(page.locator(".operation")).to_contain_text("2 removed")
-            expect(page.get_by_text("No changes to apply.")).to_be_visible()
+            expect(page.get_by_label("Absolute folder path")).to_have_value("")
             doc, = self.data("list", "Library")
             self.assertEqual(doc["revision"], 2)
 

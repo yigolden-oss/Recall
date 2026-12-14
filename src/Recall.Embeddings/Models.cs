@@ -150,7 +150,7 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            return (null, $"Bundled default unavailable: {e.Message}");
+            return (null, "Bundled default unavailable. Check recall model list for details.");
         }
     }
 

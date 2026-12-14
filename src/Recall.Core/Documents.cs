@@ -4,7 +4,7 @@ using System.Text;
 namespace Recall.Core;
 
 public sealed record Document(string CollectionId, string Collection, string DocumentId, string SourceId,
-    string Path, string Title, int Revision, string Hash, string Processing);
+    string Path, string Title, int Revision, string Hash, string Processing, string SourceName);
 public sealed record Stored(Document Document, Extracted Content);
 public sealed record Chunk(string Id, int Ordinal, Passage Passage)
 {
@@ -50,7 +50,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
     private static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
 
-    public Changes Add(Collection collection, string path)
+    public Changes Add(Collection collection, string path, string? sourceName = null)
     {
         path = Full(path);
         bool folder = Directory.Exists(path);
@@ -64,78 +64,81 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
             throw new ArgumentException($"Unsupported document: {path}");
         }
 
-        Source? source = collection.Sources.FirstOrDefault(s => Paths.Equals(s.Root, path));
+        string name = Path.GetFileName(path);
+        sourceName = Source.ValidateName(sourceName ?? name);
+        Source? source = collection.Sources.SingleOrDefault(s => s.Name == sourceName);
         if (source != null && source.Folder != folder)
         {
-            throw new ArgumentException("Source type changed. Check the registered path.");
+            throw new ArgumentException($"Source '{sourceName}' has a different type. Choose a different source name.");
         }
 
-        source ??= new Source(Id.New("src"), path, folder, null);
-        var docs = store.Documents([collection.Id]).Where(d => d.SourceId == source.Id).ToDictionary(d => d.Path, Paths);
+        source ??= new Source(Id.New("src"), sourceName, folder, null);
+        var docs = Previous(collection, source);
         var result = new Changes();
         if (folder)
         {
             store.Register(collection.Id, source);
-            Scan(collection, source, docs, result, false, false);
+            Scan(collection, source, path, docs, result, false, false);
         }
         else
         {
-            string name = Path.GetFileName(path);
+            if (docs.Count != 0 && !docs.ContainsKey(name))
+            {
+                throw new ArgumentException($"Source '{sourceName}' already tracks another file. Choose a different source name.");
+            }
             Import(collection, source, name, path, docs.GetValueOrDefault(name), result, false);
         }
         return result;
     }
 
-    public Changes Update(Collection collection, string path)
+    private Dictionary<string, Document> Previous(Collection collection, Source source)
+        => store.Documents([collection.Id]).Where(d => d.SourceId == source.Id).ToDictionary(d => d.Path, Paths);
+
+    public Changes Update(Collection collection, string path, string? sourceName = null, string? documentId = null)
     {
         path = Full(path);
-        Document[] docs = store.Documents([collection.Id]);
-        IEnumerable<(Source Source, Document Doc)> targets = from s in collection.Sources
-                                                             join d in docs on s.Id equals d.SourceId
-                                                             where Paths.Equals(s.Folder ? Path.Combine(s.Root, d.Path) : s.Root, path)
-                                                             select (Source: s, Doc: d);
-        var result = new Changes();
-        if (!targets.Any())
+        string normalized = path.Replace(Path.DirectorySeparatorChar, '/');
+        Document[] targets = [.. store.Documents([collection.Id]).Where(d =>
+            (sourceName == null || d.SourceName == sourceName) &&
+            (documentId != null ? d.DocumentId == documentId :
+                normalized.EndsWith("/" + d.Path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))];
+        if (targets.Length != 1)
         {
-            throw new ArgumentException($"Path is not tracked in '{collection.Name}': {path}");
+            throw new ArgumentException(targets.Length == 0 ? $"No matching document in '{collection.Name}'. Check the source or document ID." :
+                "Several documents match. Specify --source <name> or --document-id <id>.");
         }
 
-        foreach ((Source Source, Document Doc) target in targets)
-        {
-            Import(collection, target.Source, target.Doc.Path, path, target.Doc, result, false);
-        }
-
-        return result;
+        return Update(collection, targets[0], path);
     }
 
-    public Changes Update(Collection collection, Document document)
+    public Changes Update(Collection collection, Document document, string path)
     {
         Source source = collection.Sources.Single(s => s.Id == document.SourceId);
-        string path = source.Folder ? Path.Combine(source.Root, document.Path) : source.Root;
-        var result = new Changes();
-        Import(collection, source, document.Path, path, document, result, false);
-        return result;
-    }
-
-    public Changes Sync(Collection collection, bool dryRun, bool prune, ICollection<FileDecision>? review = null,
-        IReadOnlySet<string>? approvedRemovals = null)
-    {
-        var result = new Changes { Review = review };
-        ILookup<string, Document> documents = store.Documents([collection.Id]).ToLookup(d => d.SourceId);
-        foreach (Source? source in collection.Sources.Where(s => s.Folder))
+        if (!string.Equals(Path.GetExtension(document.Path), Path.GetExtension(path), StringComparison.OrdinalIgnoreCase))
         {
-            Scan(collection, source, documents[source.Id].ToDictionary(d => d.Path, Paths), result, dryRun, prune, approvedRemovals);
+            throw new ArgumentException("Choose a file with the same extension as the stored document.");
         }
 
+        var result = new Changes();
+        Import(collection, source, document.Path, Full(path), document, result, false);
         return result;
     }
 
-    private void Scan(Collection collection, Source source, Dictionary<string, Document> previous, Changes result, bool dryRun, bool prune,
-        IReadOnlySet<string>? approvedRemovals = null)
+    public Changes Sync(Collection collection, string path, bool dryRun, bool prune, string? sourceName = null,
+        ICollection<FileDecision>? review = null, IReadOnlySet<string>? approvedRemovals = null)
+    {
+        Source source = collection.Folder(sourceName);
+        var result = new Changes { Review = review };
+        Scan(collection, source, Full(path), Previous(collection, source), result, dryRun, prune, approvedRemovals);
+        return result;
+    }
+
+    private void Scan(Collection collection, Source source, string root, Dictionary<string, Document> previous, Changes result,
+        bool dryRun, bool prune, IReadOnlySet<string>? approvedRemovals = null)
     {
         int failures = result.Failed;
         var directories = new Stack<DirectoryInfo>();
-        directories.Push(new DirectoryInfo(source.Root));
+        directories.Push(new DirectoryInfo(root));
         while (directories.TryPop(out DirectoryInfo? directory))
         {
             try
@@ -153,7 +156,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
                     }
                     else if (extractor.Supports(entry.Name))
                     {
-                        string name = Relative(source.Root, entry.FullName);
+                        string name = Relative(root, entry.FullName);
                         previous.Remove(name, out Document? doc);
                         Import(collection, source, name, entry.FullName, doc, result, dryRun);
                         progress?.Invoke(result);
@@ -181,12 +184,12 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         // Never widen an approved deletion set during the final scan.
         if (prune && approvedRemovals != null && previous.Values.Any(d => !approvedRemovals.Contains(d.DocumentId)))
         {
-            result.Fail(source, source.Root, new IOException("Missing files changed during sync. Review this folder again before pruning."));
+            result.Fail(source, root, new IOException("Missing files changed during sync. Review this folder again before pruning."));
             return;
         }
         foreach (Document doc in previous.Values)
         {
-            result.Review?.Add(new(source.Id, Path.Combine(source.Root, doc.Path), prune ? "removed" : "missing",
+            result.Review?.Add(new(source.Id, Path.Combine(root, doc.Path), prune ? "removed" : "missing",
                 doc.DocumentId, doc.Revision, doc.Hash, doc.Processing));
             if (prune)
             {
@@ -203,6 +206,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
     {
         try
         {
+            Source.ValidatePath(name);
             byte[] bytes = File.ReadAllBytes(file);
             string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
             string processing = Processing(extractor.Version, tokens);
@@ -219,7 +223,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
             }
 
             var document = new Document(collection.Id, collection.Name, old?.DocumentId ?? Id.New("doc"), source.Id, name,
-                Path.GetFileNameWithoutExtension(name), (old?.Revision ?? 0) + 1, hash, processing);
+                Path.GetFileNameWithoutExtension(name), (old?.Revision ?? 0) + 1, hash, processing, source.Name);
             Chunk[] chunks = Chunk.Create(document, extracted, tokens);
             if (!dryRun)
             {

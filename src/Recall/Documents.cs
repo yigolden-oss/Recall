@@ -15,12 +15,14 @@ internal static partial class Program
         var name = new Argument<string>("collection");
         var path = new Argument<string>("path");
         var id = new Argument<string>("document-id");
-        var add = new Command("add", "Import a file or register and recursively import a folder") { name, path };
+        var source = new Option<string>("--source") { Description = "Logical source name within this collection" };
+        var document = new Option<string>("--document-id") { Description = "Select an exact document for an update" };
+        var add = new Command("add", "Import a file or register and recursively import a folder") { name, path, source };
         add.SetAction(p => Run(true, (store, models) => Report(p, Ingest(store, models)
-            .Add(store.Require(p.GetRequiredValue(name)), p.GetRequiredValue(path)))));
-        var update = new Command("update", "Refresh a tracked file by path") { name, path };
+            .Add(store.Require(p.GetRequiredValue(name)), p.GetRequiredValue(path), p.GetValue(source)))));
+        var update = new Command("update", "Refresh one stored document from a local file") { name, path, source, document };
         update.SetAction(p => Run(true, (store, models) => Report(p, Ingest(store, models)
-            .Update(store.Require(p.GetRequiredValue(name)), p.GetRequiredValue(path)))));
+            .Update(store.Require(p.GetRequiredValue(name)), p.GetRequiredValue(path), p.GetValue(source), p.GetValue(document)))));
         var remove = new Command("remove", "Remove a document from storage") { name, id };
         remove.SetAction(p => Run(true, store =>
         {
@@ -39,7 +41,7 @@ internal static partial class Program
             {
                 foreach (Document d in documents)
                 {
-                    Console.WriteLine($"{d.DocumentId}\t{d.Path}\trev {d.Revision}\t{d.SourceId}");
+                    Console.WriteLine($"{d.DocumentId}\t{d.SourceName} / {d.Path}\trev {d.Revision}\t{d.SourceId}");
                 }
             }
 
@@ -47,9 +49,10 @@ internal static partial class Program
         }));
         var dryRun = new Option<bool>("--dry-run") { Description = "Preview changes without writing or recovering pending work" };
         var prune = new Option<bool>("--prune") { Description = "Remove missing files from fully scanned sources" };
-        var sync = new Command("sync", "Synchronize registered folders") { name, dryRun, prune };
+        var sync = new Command("sync", "Synchronize one folder source from a local path") { name, path, source, dryRun, prune };
         sync.SetAction(p => Run(!p.GetValue(dryRun), (store, models) => Report(p, Ingest(store, models)
-            .Sync(store.Require(p.GetRequiredValue(name)), p.GetValue(dryRun), p.GetValue(prune))), dryRun: p.GetValue(dryRun)));
+            .Sync(store.Require(p.GetRequiredValue(name)), p.GetRequiredValue(path), p.GetValue(dryRun), p.GetValue(prune), p.GetValue(source))),
+            dryRun: p.GetValue(dryRun)));
         root.Add(sync);
         root.Add(add);
         root.Add(list);

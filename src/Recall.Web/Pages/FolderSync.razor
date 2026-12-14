@@ -3,22 +3,21 @@
 
 <div class="page-head sync-head">
     <h1 tabindex="-1">Sync</h1>
-    @if (Folders)
+    @if (Folders && Api.CanManage)
     {
-        <div class="actions">
-            <button class="button" aria-label="Refresh preview" title="Refresh preview" disabled="@(loading || State.Busy)" @onclick="Preview">
-                <Glyph Value="@(new I.ArrowClockwise())" Size="17px" /><span>Refresh preview</span>
-            </button>
-            @if (Api.CanManage)
-            {
-                <button class="button primary" disabled="@(loading || State.Busy || !HasChanges)" @onclick="Apply">
-                    <Glyph Value="@(new I.ArrowSync())" Size="18px" /> Apply sync
-                </button>
-            }
-        </div>
+        <button class="button primary" disabled="@(loading || State.Busy || !HasChanges)" @onclick="Apply">
+            <Glyph Value="@(new I.ArrowSync())" Size="18px" /> Apply sync
+        </button>
     }
 </div>
-@if (!Folders)
+@if (!Api.CanManage)
+{
+    <div class="empty panel">
+        <h2>Management access required</h2>
+        <p>Open the private link printed by <code>recall serve</code> to preview or sync a local folder.</p>
+    </div>
+}
+else if (!Folders)
 {
     <div class="empty panel">
         <div class="symbol"><Glyph Value="@(new I.Folder())" Size="38px" /></div>
@@ -34,10 +33,30 @@ else
 {
     <div class="stack scroll">
         <section class="panel card">
-            <div class="row spaced">
-                <h2>Preview changes</h2>
-                <label class="check"><input type="checkbox" @bind="prune" @bind:after="Preview" disabled="@(loading || State.Busy)" />Remove missing files</label>
-            </div>
+            <h2>Preview changes</h2>
+            <p class="muted">Choose the local folder that corresponds to this source. Recall uses the path for this sync only.</p>
+            <form class="sync-form" @onsubmit="Preview" @onsubmit:preventDefault>
+                <label class="field">Folder source
+                    <select @bind="sourceName" @bind:after="Reset" disabled="@(loading || State.Busy)">
+                        @if (sourceName == null)
+                        {
+                            <option value="">Select a source</option>
+                        }
+                        @foreach (var folder in Current.Sources.Where(s => s.Folder))
+                        {
+                            <option value="@folder.Name">@folder.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Absolute folder path on this computer
+                    <input @bind="path" @bind:event="oninput" @bind:after="Reset" placeholder="/home/alex/notes"
+                           autocomplete="off" disabled="@(loading || State.Busy)" />
+                </label>
+                <button class="button" disabled="@(!CanPreview)" type="submit">
+                    <Glyph Value="@(new I.ArrowClockwise())" Size="17px" />@(plan == null ? "Preview" : "Refresh preview")
+                </button>
+            </form>
+            <label class="check"><input type="checkbox" @bind="prune" @bind:after="PruneChanged" disabled="@(loading || State.Busy)" />Remove missing files</label>
             <p class="muted">@(prune ? "Missing paths in successfully scanned folders will be removed from storage after confirmation." :
                 "Missing files stay searchable. A rename appears as a new path and a missing path.") Single files use Update from file.</p>
             @if (plan is { Totals: var counts })
@@ -57,14 +76,10 @@ else
                 {
                     <p class="row success"><Glyph Value="@(new I.CheckmarkCircle())" />No changes to apply.</p>
                 }
-                @if (!Api.CanManage)
-                {
-                    <p class="hint">Open the link printed by <code>recall serve</code> to apply changes.</p>
-                }
             }
             @if (loading)
             {
-                <div class="row" role="status"><FluentProgressRing Width="22px" />Checking registered folders…</div>
+                <div class="row" role="status"><FluentProgressRing Width="22px" />Checking folder…</div>
             }
             @if (error != null)
             {
@@ -80,7 +95,7 @@ else
                     <summary>
                         <Glyph Value="@(new I.Folder())" />
                         <span class="row-text">
-                            <strong>@source.Root</strong>
+                            <strong>@source.Name · @source.Root</strong>
                             <span class="muted">@Summary(source)</span>
                         </span>
                         <Glyph Value="@(new I.ChevronDown())" Size="16px" />
@@ -136,11 +151,26 @@ else
     SyncReview? plan;
     readonly HashSet<string> expanded = [];
     bool loading, prune, disposed;
-    string? error;
+    string? error, sourceName;
+    string path = "";
+    bool CanPreview => !loading && !State.Busy && !string.IsNullOrEmpty(sourceName) && !string.IsNullOrWhiteSpace(path);
     bool Folders => Current.Sources.Any(s => s.Folder);
     bool HasChanges => plan is { Totals: var c } && c.Added + c.Updated + c.Removed > 0;
 
-    protected override Task OnInitializedAsync() => Folders ? Preview() : Task.CompletedTask;
+    protected override void OnInitialized()
+    {
+        var folders = Current.Sources.Where(s => s.Folder).ToArray();
+        if (folders.Length == 1) sourceName = folders[0].Name;
+    }
+
+    void Reset()
+    {
+        plan = null;
+        error = null;
+        prune = false;
+    }
+
+    Task PruneChanged() => plan == null ? Task.CompletedTask : Preview();
 
     void Toggle(string source)
     {
@@ -149,14 +179,15 @@ else
 
     async Task Preview()
     {
-        if (loading) return;
+        if (!CanPreview) return;
         loading = true;
         error = null;
         plan = null;
         expanded.Clear();
         try
         {
-            var response = await Api.Post($"{Scope}/sync/preview", new PreviewRequest(prune), Json.PreviewRequest, Json.SyncReview);
+            var response = await Api.Write($"{Scope}/sync/preview", Json.SyncReview,
+                JsonContent.Create(new PreviewRequest(path, sourceName, prune), Json.PreviewRequest));
             if (!disposed) plan = response;
         }
         catch (RequestFailed ex)
@@ -169,7 +200,8 @@ else
         }
     }
 
-    static string Relative(string path, string root) => path.StartsWith(root + "/", StringComparison.Ordinal) ? path[(root.Length + 1)..] : path;
+    static string Relative(string path, string root) => path.StartsWith(root, StringComparison.Ordinal) && path.Length > root.Length
+        ? path[root.Length..].TrimStart('/', '\\') : path;
     static string Label(string action) => action switch
     {
         "updated" => "Update", "added" => "Add", "missing" => "Missing", "removed" => "Remove", _ => "Failed"
@@ -187,12 +219,12 @@ else
         return State.AskAsync(new(removed.Length == 0 ? "Apply sync?" : $"Remove {Count(removed.Length, "stored document")}?",
             removed.Length == 0 ? $"Apply these changes to {Current.Name}? {changes}." :
                 $"Also apply the other changes ({changes}). These paths will no longer be searchable. Source files stay untouched.",
-            removed.Length == 0 ? "Apply sync" : "Apply and remove", async _ =>
+            removed.Length == 0 ? "Apply sync" : "Apply and remove", async (_, _) =>
             {
                 try
                 {
                     return await Api.Write(endpoint, Json.OperationView,
-                        JsonContent.Create(new SyncRequest(review.Digest, review.Prune), Json.SyncRequest));
+                        JsonContent.Create(new SyncRequest(review.Digest, review.Sources[0].Root, review.Sources[0].Name, review.Prune), Json.SyncRequest));
                 }
                 catch (RequestFailed ex) when (ex.Code == "plan_changed")
                 {

@@ -14,6 +14,13 @@
                              Label="@Command.Field" Disabled="@State.Submitting" Autofocus="@(!Command.Danger)" />
             </div>
         }
+        @if (Command.NameSource)
+        {
+            <div class="entry" @onkeydown="Enter">
+                <FluentTextField @bind-Value="source" Placeholder="Defaults to the file or folder name" Immediate="true"
+                                 Label="Source name (optional)" Disabled="@State.Submitting" />
+            </div>
+        }
         @if (error != null)
         {
             <div class="alert" role="alert">@error</div>
@@ -31,7 +38,7 @@
     // Keep this keyed dialog's prompt through its final render on dismissal.
     Prompt Command = default!;
     protected override void OnInitialized() => Command = State.Dialog!;
-    string? value, error;
+    string? value, source, error;
     bool stale;
     bool Disabled => stale || State.Busy || (Command.Field != null && string.IsNullOrWhiteSpace(value)) ||
         (Command.Expected != null && Command.Expected != value);
@@ -41,7 +48,7 @@
         try
         {
             error = null;
-            await State.SubmitAsync(value ?? "");
+            await State.SubmitAsync(value ?? "", source);
         }
         catch (RequestFailed ex)
         {

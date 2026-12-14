@@ -109,6 +109,7 @@ class McpTests(Cli):
         self.assertEqual(self.data("search", "engineering", "Oldpassage"), result)
         hit, = result["results"]
         self.assertEqual("manual.md", hit["path"])
+        self.assertEqual("docs", hit["sourceName"])
         self.assertEqual("Session", hit["heading"])
         context = server.call("get_chunk", chunkId=hit["chunkId"], neighbors=1)
         self.assertEqual([], context["before"])
@@ -121,8 +122,8 @@ class McpTests(Cli):
         manual.write_text("# Session\nNewpassage lifetime")
         (root / "third.txt").write_text("moonlight")
         self.assertEqual(result, server.call("search", query="Oldpassage"))
-        self.cli("sync", "engineering")
-        self.assertEqual(3, self.data("sync", "engineering")["unchanged"])
+        self.cli("sync", "engineering", root)
+        self.assertEqual(3, self.data("sync", "engineering", root)["unchanged"])
         self.assertEqual([], server.call("search", query="Oldpassage")["results"])
         self.assertEqual(2, server.call("search", query="Newpassage")["results"][0]["revision"])
         server.call("get_chunk", chunkId=hit["chunkId"], error=True)

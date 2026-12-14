@@ -144,7 +144,7 @@ internal static partial class Program
             Console.WriteLine($"{item.Name}\t{item.Id}\t{item.Documents} documents\t{status}");
             foreach (Source source in item.Sources)
             {
-                Console.WriteLine($"  {source.Id}\t{source.Root}\t{source.ScanStatus}");
+                Console.WriteLine($"  {source.Id}\t{source.Name}\t{(source.Folder ? "folder" : "file")}\t{source.ScanStatus}");
             }
         }
     }

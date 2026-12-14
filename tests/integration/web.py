@@ -170,17 +170,17 @@ class Writes(Web):
             self.denied([("POST", "/collections"), ("DELETE", c), ("POST", c + "/reindex"),
                          ("POST", c + "/sources"), ("POST", d + "/update"), ("DELETE", d)])
             self.assertEqual(before, self.api(c))
-            self.assertEqual(1, self.write(d + "/update")["changes"]["unchanged"])
+            self.assertEqual(1, self.write(d + "/update", {"path": str(path)})["changes"]["unchanged"])
             path.write_text("new sparrow")
-            self.assertEqual(2, self.write(d + "/update?revision=1")["revision"])
+            self.assertEqual(2, self.write(d + "/update?revision=1", {"path": str(path)})["revision"])
             self.api(d + "?revision=1", "DELETE", token=self.token, status=409)
             path.unlink()
-            self.assertEqual(1, self.write(d + "/update")["changes"]["failed"])
+            self.assertEqual(1, self.write(d + "/update", {"path": str(path)})["changes"]["failed"])
             self.assertEqual("new sparrow", self.api(d)["content"])
             self.write(c + "/reindex")
             other = "/collections/" + self.write("/collections", {"name": "b"})["collectionId"]
             self.api(other + d[len(c):], "DELETE", token=self.token, status=404)
-            self.api(other + d[len(c):] + "/update", "POST", token=self.token, status=404)
+            self.api(other + d[len(c):] + "/update", "POST", {"path": str(path)}, token=self.token, status=404)
             path.write_text("keep")
             self.write(d, method="DELETE")
         with self.serve():
@@ -389,14 +389,14 @@ class Reads(Web):
             result = self.read_matrix(c + "/search", {"query": "Swallow"})
             self.assertTrue(result["incomplete"])
             self.assertEqual([hit], result["results"])
-            self.read_matrix(c + "/sync/preview", {"prune": True})
+            self.api(c + "/sync/preview", "POST", {"path": str(folder), "prune": True}, self.token)
             catalog = self.read_matrix("/models")
             m = "/models/" + catalog["catalog"][0]["key"]
             self.read_matrix(m, status=404)
             self.read_matrix("/operations/unknown", status=404)
             self.denied([("POST", "/collections"), ("DELETE", c), ("POST", c + "/reindex"),
                          ("POST", c + "/sources"), ("POST", d + "/update"), ("DELETE", d),
-                         ("POST", c + "/sync"), ("POST", "/models/install"), ("POST", "/models/download"),
+                         ("POST", c + "/sync/preview"), ("POST", c + "/sync"), ("POST", "/models/install"), ("POST", "/models/download"),
                          ("POST", m + "/use"), ("DELETE", m)])
             self.assertEqual(original, self.snapshot())
             self.assertEqual(1, self.api(c)["pending"])
@@ -420,7 +420,8 @@ class Reads(Web):
             self.assertEqual(50, self.api(a + "/documents")["nextOffset"])
             self.assertEqual(3, len(self.api(a + "/documents?offset=50")["documents"]))
             doc, = self.api(a + "/documents?filter=UNI")["documents"]
-            self.assertEqual(str(file), doc["fullPath"])
+            self.assertNotIn("fullPath", doc)
+            self.assertEqual(("source", "unique.txt"), (doc["sourceName"], doc["path"]))
             ident = "/documents/" + doc["documentId"]
             self.api(b + ident, status=404)
             for path in ["/documents?offset=-1", "/documents?limit=500", ident + "?offset=1", ident + "?length=0"]:
@@ -467,19 +468,23 @@ class Synchronization(Web):
         (source / "c.md").write_text("c yellow")
         url = c + "/sync"
 
-        def preview(prune=False):
-            return self.api(url + "/preview", "POST", {"prune": prune})
+        def preview(prune=False, folder=source):
+            return self.api(url + "/preview", "POST", {"path": str(folder), "source": folder.name, "prune": prune}, self.token)
 
         def apply(plan):
-            return self.write(url, {"prune": plan["prune"], "digest": plan["digest"]})["changes"]
+            target, = plan["sources"]
+            return self.write(url, {"path": target["root"], "source": target["name"],
+                                    "prune": plan["prune"], "digest": plan["digest"]})["changes"]
 
         with self.serve():
             self.denied([("POST", url)])
             before = self.snapshot()
-            self.api(url + "/preview", "POST", {"path": str(self.cwd)}, status=400)
+            self.denied([("POST", url + "/preview")])
+            for body in [{}, {"path": "relative"}, {"source": "absent", "path": str(source)}]:
+                self.api(url + "/preview", "POST", body, self.token, status=400)
             plan = preview()
             self.assertEqual(before, self.snapshot())
-            self.assertEqual(plan["totals"], self.data("sync", "a", "--dry-run"))
+            self.assertEqual(plan["totals"], self.data("sync", "a", source, "--dry-run"))
             self.assertEqual("a red balloon", self.data("search", "a", "balloon")["results"][0]["content"])
             self.assertEqual(plan["totals"], apply(plan))
             self.assertEqual("a green balloon", self.data("search", "a", "balloon")["results"][0]["content"])
@@ -492,7 +497,7 @@ class Synchronization(Web):
             self.assertEqual(4, self.api(c)["documents"])
             plan = preview(True)
             first.unlink()
-            self.api(url, "POST", {"prune": True, "digest": plan["digest"]}, self.token, status=409)
+            self.api(url, "POST", {"path": str(source), "prune": True, "digest": plan["digest"]}, self.token, status=409)
             self.assertEqual(4, self.api(c)["documents"])
             self.assertEqual(2, apply(preview(True))["removed"])
             self.assertEqual(2, self.api(c)["documents"])
@@ -506,14 +511,16 @@ class Synchronization(Web):
             link = other / "linked"
             link.symlink_to(source)
             (source / "d.txt").unlink()
-            plan = preview(True)
+            self.api(url + "/preview", "POST", {"path": str(source)}, self.token, status=400)
+            plan = preview(True, other)
             self.assertEqual(1, plan["totals"]["failed"])
-            self.assertEqual(1, plan["totals"]["removed"])
-            self.assertEqual(1, apply(plan)["removed"])
+            self.assertEqual(0, plan["totals"]["removed"])
+            self.assertEqual(0, apply(plan)["removed"])
+            self.assertEqual(1, apply(preview(True))["removed"])
             self.assertTrue(self.data("search", "a", "searchable")["results"])
             link.unlink()
             (other / "bad.txt").write_bytes(b"\xff\x80")
-            self.assertEqual(0, apply(preview(True))["removed"])
+            self.assertEqual(0, apply(preview(True, other))["removed"])
             self.assertEqual(2, self.api(c)["documents"])
 
 
