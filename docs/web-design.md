@@ -70,12 +70,12 @@ Support keyboard-only use, visible focus, forced colors, reduced motion and 200%
 
 List stored documents by path with title, file type and revision. Filter across the collection on the server before pagination. Show 50 rows per page by default. Display enough parent path to distinguish duplicate filenames. A refresh checks the database for CLI changes without rescanning source files.
 
-The reader shows stored text with preserved line breaks, including extracted PDF text. Show the full source path, revision and a collapsible section with document ID, source ID, hash and processing version. Load long documents in ranges. Markdown has a reading view for headings, lists and fenced examples. Plain text shows the stored characters. Cited ranges always use the original text so highlighting stays aligned. On revision change, offer to reload instead of combining text from different revisions. Never fetch embedded images, execute markup or load the original file to populate the reader.
+The reader shows stored text with preserved line breaks, including extracted PDF text. Show the logical source name and relative path, revision and a collapsible section with document ID, source ID, hash and processing version. Load long documents in ranges. Markdown has a reading view for headings, lists and fenced examples. Plain text shows the stored characters. Cited ranges always use the original text so highlighting stays aligned. On revision change, offer to reload instead of combining text from different revisions. Never fetch embedded images, execute markup or load the original file to populate the reader.
 
 | Action | Interaction and outcome |
 | --- | --- |
-| Add file / Add folder | Enter an absolute path on the server machine. Show supported extensions and recursive folder behavior. Validate on submit, then show counts and path-specific errors. A browser upload would lose the persistent source path needed for sync. |
-| Update from file | Show the tracked path and current revision. Read the file again and show the resulting revision or unchanged status. Preserve the stored copy on failure. |
+| Add file / Add folder | Enter an absolute path on the server machine. Show supported extensions and recursive folder behavior. Validate on submit, then show counts and path-specific errors. Accept a logical source name or use the basename. Discard the local path after the operation. |
+| Update from file | Show the source name, relative path and current revision. Ask for an absolute local file path and show the resulting revision or unchanged status. Preserve the stored copy on failure. |
 | Remove | Confirm the path and explain that only the stored copy is removed. Folder sync can import the file again. Return to the nearest remaining row. |
 
 Accept Markdown (`.md`, `.markdown`), UTF-8 or BOM-marked text (`.txt`) and PDFs with extractable text. Surface extraction diagnostics, including pages that need OCR. Do not add a document editor that would make the database diverge from its source.
@@ -90,7 +90,7 @@ Distinguish no matches, unavailable model, incomplete indexing and request failu
 
 ### Sync
 
-**Preview sync** performs the equivalent of `sync --dry-run` for registered folders. Individually added files use Update. Group proposed changes by source and show added, updated, missing, unchanged and failed counts. Keep **Remove missing files** off by default. Changing it refreshes the preview with the corresponding prune flag.
+**Preview sync** requires management access. Select a registered source and enter the absolute local folder path for this scan. This performs the equivalent of `sync <collection> <path> --source <name> --dry-run`. Individually added files use Update. Group proposed changes by source and show added, updated, missing, unchanged and failed counts. Keep **Remove missing files** off by default. Changing it refreshes the preview with the corresponding prune flag.
 
 - Missing files remain searchable unless pruned. Show a rename as a new path and a missing path.
 - A failed read or skipped nested symlink blocks pruning for that source. Identify the affected path and preserve old content. Other healthy sources can still sync.
@@ -117,7 +117,7 @@ Show an operation panel for imports, sync, reindexing, downloads and model chang
 
 ## Access and privacy
 
-This design assumes a trusted local machine. **Anonymous reads expose stored text, source paths, search results and registered-folder preview information to other local clients.** The management token protects changes. It does not provide document confidentiality.
+This design assumes a trusted local machine. **Anonymous reads expose stored text, logical source names, search results and model details to other local clients.** The management token protects changes and local folder previews. It does not provide document confidentiality.
 
 1. Bind Kestrel only to loopback and use the advertised `localhost` origin. Validate Host and port, reject foreign browser origins and cross-site API requests, and do not enable cross-origin access. Permit native clients without an Origin header subject to the same token rules.
 2. Generate a random 256-bit URL-safe token once per workspace. Create it atomically in a user-only file under the resolved Recall home, outside the public asset tree. Reuse it across runs. Fail closed if permissions are unsafe. Support explicit rotation with `recall serve --rotate-token` on restart.
@@ -140,17 +140,17 @@ Use same-origin JSON under `/api`. In the table, `C` expands to `/collections/{c
 | Anonymous | `GET C/documents/{id}?offset=0&length=32768` | Stored text range, total length and revision |
 | Anonymous | `GET C/chunks/{id}?neighbors=2` | Cited passage and surrounding context |
 | Anonymous | `POST C/search` | Query, optional mode and limit in the body |
-| Anonymous | `POST C/sync/preview` | Read-only scan of registered folders with optional prune, returning a plan digest |
+| Bearer | `POST C/sync/preview` | Read-only preview for `path`, optional `source` and `prune`, returning a plan digest |
 | Anonymous | `GET /models`, `GET /models/{key}` | Local package list and details |
 | Anonymous | `GET /operations/{id}` | Read status and sanitized outcomes by opaque operation ID |
 | Bearer | `POST /collections`, `DELETE C`, `POST C/reindex` | Create, remove or rebuild the shared index |
-| Bearer | `POST C/sources` | Add a file or folder by absolute path |
-| Bearer | `POST C/documents/{id}/update`, `DELETE C/documents/{id}` | Refresh the tracked path or remove the stored revision |
-| Bearer | `POST C/sync` | Apply with prune setting and preview digest |
+| Bearer | `POST C/sources` | Add by absolute `path`, optional `source` name and `folder` flag |
+| Bearer | `POST C/documents/{id}/update`, `DELETE C/documents/{id}` | Refresh from the supplied absolute `path` or remove the stored revision |
+| Bearer | `POST C/sync` | Apply with the same path, source, prune setting and preview digest |
 | Bearer | `POST /models/install`, `POST /models/download` | Install a local directory or download a known catalog key |
 | Bearer | `POST /models/{key}/use`, `DELETE /models/{key}` | Activate or remove a package |
 
-Require authorization by default and explicitly mark audited read-only handlers anonymous. Validate tokens before processing write bodies or resolving paths. Use constant-time comparison. No anonymous call may migrate storage, recover pending work, install a model, update a last-used timestamp or trigger indexing. Initialize necessary workspace state during server startup. Preview accepts no caller-supplied path and must leave no persistent plan or staging data. Bound request sizes and concurrent scans.
+Require authorization by default and explicitly mark audited read-only handlers anonymous. Validate tokens before processing write bodies or resolving paths. Use constant-time comparison. No anonymous call may migrate storage, recover pending work, install a model, update a last-used timestamp or trigger indexing. Initialize necessary workspace state during server startup. Bind the preview digest to the normalized absolute path, source identity, prune setting and file decisions. Preview must leave no persistent path, plan or staging data. Bound request sizes and concurrent scans.
 
 Return `202 Accepted` and a status URL for long writes. Keep operation records in memory for a bounded lifetime. After restart, reload actual state if a record is gone. Use `400` for invalid arguments, `401` for missing or invalid write credentials, `403` for disallowed origins, `404` for absent resources and `409` for stale revisions, plans or conflicting writes. Return structured errors with a stable code, actionable message and safe diagnostics. Set `no-store` on API responses.
 
@@ -177,7 +177,7 @@ Use the repository's pinned .NET SDK. Keep CLI NativeAOT publishing independent 
 
 1. Run the published NativeAOT distribution as a standard user without a .NET installation. Disconnect the internet, load the trimmed SPA in a fresh browser profile and verify all Fluent controls, dialogs, icons and deep links. Monitor for unexpected outbound requests.
 2. Create a collection, import two files, disconnect the source and find a distinctive passage. Compare the web citation, stored range, CLI JSON and MCP result. Verify isolation with a second collection.
-3. Edit the source and add a third file. Preview anonymously and verify stored revisions, pending work and indexes are unchanged. Apply with a token, repeat sync and verify three documents with the revised passage. Exercise a missing file, a failed source and a changed prune plan.
+3. Edit the source and add a third file. Reject anonymous preview. Preview with a token and verify stored revisions, pending work and indexes are unchanged. Apply with a token, repeat sync and verify three documents with the revised passage. Exercise a missing file, a failed source and a changed prune plan.
 4. Update an individual file, remove its stored copy and restart. Check persistence from both CLI and browser. Exercise concurrent CLI writes, stale selections, missing indexes and recovery.
 5. Exercise every API with absent, invalid and valid credentials. Verify rejected writes have no side effects. Test hostile origins, unexpected Host headers, token removal from history, log redaction, rotation, storage disabled and forgetting access.
 6. Verify keyword fallback, explicit semantic failure, local installation, activation, reindexing and inactive package removal. Confirm only an explicit authorized download uses the internet.

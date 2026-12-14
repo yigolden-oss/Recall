@@ -1,6 +1,6 @@
 # Recall CLI design
 
-This document records the implementation decisions for the first release of [Recall](requirements.md). Commands and data layouts describe the proposed behavior. The Web UI is future work.
+This document records the implementation decisions for the first release of [Recall](requirements.md). Commands and data layouts describe the proposed behavior. The [web workspace](web-design.md) shares the same database.
 
 Recall ships as a .NET 11 NativeAOT executable with platform-specific native libraries alongside it. It runs as a standard user without a container, background service, or separate database installation. The same executable manages documents, searches from the command line, and serves read-only MCP tools over stdio.
 
@@ -15,8 +15,8 @@ recall add engineering ./manuals
 recall add engineering ./architecture.md
 recall list engineering
 recall search engineering "How long do sessions last?" --mode hybrid --limit 5
-recall sync engineering --dry-run
-recall sync engineering
+recall sync engineering "$PWD/manuals" --dry-run
+recall sync engineering "$PWD/manuals"
 recall mcp --collection engineering --collection research
 ```
 
@@ -28,7 +28,7 @@ The example assumes a bundled default model and an existing research collection.
 | --- | --- |
 | Recall | System.CommandLine commands, official C# MCP SDK, process startup and dependency registration |
 | Recall.Core | Collection scope, ingestion, sync, search orchestration, ranking and result contracts |
-| Recall.Sqlite | Microsoft.Data.Sqlite, schema migrations, stored content, model selection and pending index operations |
+| Recall.Sqlite | Microsoft.Data.Sqlite, schema initialization and snapshots, stored content, model selection and pending index operations |
 | Recall.Search | Embedded [LeanCorpus](https://leancorpus.com/) index for BM25 and vector search |
 | Recall.Extraction | Markdown, plain text and PDF readers that return structured passages with source locations |
 | Recall.Embeddings | Local model discovery, tokenizer adapters and [ONNX Runtime](https://onnxruntime.ai/docs/api/csharp-api.html) CPU inference |
@@ -106,14 +106,24 @@ Split by headings and paragraphs before splitting long passages. Preserve code b
 | `recall collection create <name>` | Create a collection with a stable ID and unique name |
 | `recall collection list` / `recall collection info <name>` | Show names, sources, document counts and indexing status |
 | `recall collection remove <name>` | Remove the collection and its stored data after confirmation. Leave source files untouched |
-| `recall add <collection> <path>` | Register a folder and recursively import supported files, or import an individual file |
+| `recall add <collection> <path> [--source <name>]` | Register a folder and recursively import supported files, or import an individual file |
 | `recall list <collection>` | List document IDs, paths and revisions |
-| `recall update <collection> <path>` | Refresh one tracked document from its source file |
+| `recall update <collection> <path> [--source <name>] [--document-id <id>]` | Refresh one tracked document from its source file |
 | `recall remove <collection> <document-id>` | Remove the stored document. A file still present in a registered folder will be imported again on sync |
-| `recall sync <collection> [--dry-run] [--prune]` | Scan registered folders, report changes and refresh content. Dry runs perform no writes |
-| `recall collection reindex <name>` | Rebuild the collection's search records from stored content |
+| `recall sync <collection> <path> [--source <name>] [--dry-run] [--prune]` | Scan one folder, report changes and refresh content. Dry runs perform no writes |
+| `recall collection reindex <name>` | Rebuild the shared index from stored content |
+| `recall collection export <name> -o <archive> [--include-models]` | Export a scoped database and optionally the selected model |
+| `recall collection import <archive> [--name <name>]` | Create a collection with a fresh ID and index with the destination profile |
+| `recall workspace export -o <archive>` | Snapshot live data, current index, downloaded packages and active selection |
+| `recall workspace import <archive>` | Restore into an empty home and preserve all IDs |
 
 Identify folder documents by collection, source ID and normalized relative path. Hash content with SHA-256 and skip unchanged inputs unless extraction or chunking settings changed. A rename creates a new path. Report missing paths and remove them only with `--prune` after a complete successful scan of that source. Never prune an unavailable or partially scanned source. Preserve the previous revision on read or extraction failure. Report added, updated, missing, removed, unchanged and failed counts. Return a nonzero exit status for failures or incomplete indexing.
+
+### Portable archives
+
+Version 1 `.recall` packages are ZIP files with `manifest.json`, `checksums.json` and a self-contained `recall.db`. A fresh schema receives only current rows from the selected scope under the writer lock. Workspace archives add the active LeanCorpus generation and validated model files, including their licenses. Missing or pending indexes are rebuilt in a temporary workspace. Model packages use `models/<id>/<revision>`. The archive excludes machine-specific source locations, original files, tokens, leases and transient state.
+
+Stage imports privately. Validate entry names, SHA-256 checksums, format and database versions, schema, source metadata, model fingerprints and index coverage before publication. Workspace restore uses the original IDs and generation. Collection import remaps colliding IDs, recreates chunks from the stored text with the destination tokenizer, and queues index work with the document transaction. An imported model never changes an existing workspace's selected model. Checksums detect damage. Only import archives from trusted senders.
 
 ## Persistence and recovery
 
@@ -121,7 +131,7 @@ Use one SQLite database with WAL enabled and one shared logical LeanCorpus index
 
 | SQLite records | Key data |
 | --- | --- |
-| Collections and sources | Stable IDs, collection names, source roots and scan state |
+| Collections and sources | Stable IDs, collection names, unique logical source names per collection, source types and scan state |
 | Documents | Stable ID, source identity, title, content hash, current revision and extracted text with locations |
 | Chunks | ID, document revision, ordinal, heading, offsets, page or line range and text |
 | Index state | Active generation, embedding fingerprint, chunking version and last committed sequence |
@@ -218,7 +228,7 @@ The validated distribution target is Linux x64. The standard archive starts in k
 
 ### Storage and synchronization details
 
-- Paths inside registered folders use forward slashes. Individual file sources store the full source path and cite the basename. The source ID distinguishes different roots containing the same relative path. A nested symbolic link makes the scan incomplete and disables pruning for that source.
+- Paths inside registered folders use forward slashes. Individual file sources store only the basename. The logical source defaults to the basename of the supplied file or folder. An explicit name disambiguates identical basenames. Sync requires a local folder path and requires a source name if multiple folders are registered. A nested symbolic link makes the scan incomplete and disables pruning for that source.
 - The source text, stored sections and passage boundaries use UTF-16 units with an exclusive end. Citations use one-based inclusive line or page numbers. The preview local PdfPig provider passed NativeAOT checks. The initial version applies overlap inside long blocks and limits heading input to 128 tokens while retaining the original heading for citations.
 - A per-home file lock serializes management writes. A preview uses a read-only snapshot and skips all queue work. Readers lease the current generation, reopen its committed searcher per request and validate live chunk IDs and revisions against SQLite. Reindex validates the named collection and rebuilds the shared generation. Collection and model status also report a missing shared index. The next management write rebuilds it from SQLite even when no document has changed. Queries and previews leave it untouched.
 - LeanCorpus 4.1 applies queued term deletions to records added in the same commit. Incremental indexing commits deletions first and replacements second while holding the same exclusive generation lease. The pending operations survive both commits until coverage is verified. The final commit publishes background merges before closing a short-lived writer. Search uses lowercase normalization, English stop words and overlapping bigrams for Chinese ideographs.

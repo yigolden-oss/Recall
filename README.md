@@ -14,11 +14,51 @@ recall collection create engineering
 recall add engineering ./manuals
 recall list engineering
 recall search engineering "sessions" --json
-recall sync engineering --dry-run
-recall sync engineering
+recall sync engineering "$PWD/manuals" --dry-run
+recall sync engineering "$PWD/manuals"
 ```
 
 By default, data lives under the user's local application data directory in `Recall`, typically `~/.local/share/Recall` on Linux. Set `RECALL_HOME` to an **absolute local directory** to change it. Use the same account and home for the CLI, web server and MCP host. The database and indexes contain document text. Keep this directory private.
+
+## Transfer data between computers
+
+Install the same Recall release on both computers. Copy the resulting `.recall` file privately. It contains extracted document text and may include model weights. Archives are ZIP files with a versioned manifest and SHA-256 checksums. They are unencrypted. Only import archives from a trusted sender. Checksums detect corruption and do not authenticate the sender.
+
+### Move the entire workspace
+
+On the first computer, run the following command with the usual Recall home. Choose a new output file. Export takes the writer lock while it reads committed data.
+
+```sh
+recall workspace export -o knowledge.recall
+```
+
+On the second computer, use an empty Recall home. The following example sets one for this shell.
+
+```sh
+export RECALL_HOME="$HOME/Recall-Imported"
+recall workspace import knowledge.recall
+recall collection list
+recall model list
+recall search engineering "sessions"
+```
+
+Use that same home in future shells, the web server and your MCP client. Workspace transfer preserves all collections, IDs, revisions, the shared search index, downloaded models and the active model selection. It includes the active bundled model so the recipient can use the standard executable offline. If the index was missing or pending, export rebuilds it in a temporary copy. Restore refuses a populated workspace.
+
+### Share one collection
+
+```sh
+# Sender
+recall collection export engineering -o engineering.recall
+
+# Recipient
+recall collection import engineering.recall
+```
+
+Use `--name engineering-copy` on import to avoid a name conflict. Import creates a separate collection, preserves revisions and remaps conflicting source and document IDs. It indexes the imported text with the recipient's current settings. To include the sender's selected model package, add `--include-models` to the collection export. This installs the package on import without switching models. Restart existing MCP sessions to expose the new collection.
+
+Both formats omit original source files, management credentials and machine-specific source locations. Browsing, search and reindexing work from stored text. To continue syncing, transfer the original files separately and supply the folder's new location, for example `recall sync engineering /home/bob/manuals --dry-run`. Allow disk space for a temporary copy during transfer.
+
+**Development compatibility.** This release starts with a fresh version 1 schema. Earlier development databases containing absolute source roots need a separate home and a fresh import from the original documents. Recall leaves those databases untouched.
 
 ## Use Recall with an AI agent
 
@@ -44,11 +84,11 @@ recall serve
 
 Open the private link printed in the terminal to manage the workspace. Recall listens on loopback at `http://localhost:5278` and leaves browser launch to you. Use `recall serve --port 5280` if the address is busy. Keep the terminal running. Ctrl+C stops the server after accepted writes finish.
 
-**Use this on a trusted machine.** Anyone who can reach this local port can read stored documents, source paths, search results, model details and registered-folder previews. The token protects changes. Do not forward the port or expose it through a proxy.
+**Use this on a trusted machine.** Anyone who can reach this local port can read stored documents, logical source names, search results and model details. The token protects changes and local folder previews. Do not forward the port or expose it through a proxy.
 
-- **Documents** lets you create a collection, add files or recursively import a folder. Enter an absolute path on the machine running Recall. The reader uses stored text, including extracted PDF text. Refresh checks for CLI changes. Update from file reads the original again.
+- **Documents** lets you create a collection, add files or recursively import a folder. Enter an absolute path on the machine running Recall and optionally give the source a name. The reader uses stored text, including extracted PDF text. Refresh checks for CLI changes. Update from file asks for the current file path.
 - **Search** defaults to Auto. Open a result to see the cited range, or expand its context, copy the citation or inspect the JSON. Back restores the previous search in this tab.
-- **Sync** previews only registered folders. Missing files stay searchable by default. To prune, enable **Remove missing files**, review the listed paths and confirm. A changed plan needs a fresh preview.
+- **Sync** requires management access. Choose a folder source, enter its absolute path on this computer and select **Preview**. Missing files stay searchable by default. To prune, enable **Remove missing files**, review the listed paths and confirm. A changed plan needs a fresh preview.
 - **Collection** shows pending work and sources. Rebuild the shared index from stored text here, or copy a scoped configuration for your MCP client. The client starts its own stdio process.
 - **Models** manages the whole workspace. Install from a local directory or explicitly confirm a catalog download. Activate a model separately to rebuild the index across all collections.
 
@@ -68,20 +108,31 @@ The CLI and web workspace share a single writer. If another write is running, le
 
 | Command | Effect |
 | --- | --- |
-| `recall collection list` | Show collections, source paths, counts and pending work |
+| `recall collection list` | Show collections, source names, counts and pending work |
 | `recall collection info engineering` | Inspect one collection |
 | `recall add engineering ./summary.md` | Import an individual file |
-| `recall update engineering ./summary.md` | Read a tracked file again |
-| `recall list engineering --json` | Find document IDs, paths, source IDs and revisions |
+| `recall update engineering ./summary.md` | Read a matching document from the supplied file |
+| `recall list engineering --json` | Find document IDs, relative paths, source names, source IDs and revisions |
 | `recall remove engineering <document-id>` | Remove a stored copy |
-| `recall sync engineering --dry-run --prune` | Preview updates and removals without changing stored data |
-| `recall sync engineering --prune` | Also remove missing paths in folders that were scanned successfully |
+| `recall sync engineering /data/manuals --dry-run --prune` | Preview updates and removals without changing stored data |
+| `recall sync engineering /data/manuals --prune` | Remove missing paths after a complete scan of this source |
 | `recall collection reindex engineering` | Rebuild the shared index from stored text, including the named collection |
 | `recall collection remove engineering` | Confirm deletion of stored data. Pass `--yes` for unattended use |
 
+Recall stores logical source names and source-relative paths. The default name is the file or folder basename. Use `--source` to give a source a distinct name. Reusing the same name targets the same source, even when the local directory changes. Names are unique within a collection and cannot contain slashes, backslashes, colons, control characters or surrounding whitespace.
+
+```sh
+recall add engineering /data/reference --source handbook
+recall add engineering /data/specifications --source specs
+recall sync engineering /new/location --source handbook --dry-run
+recall sync engineering /new/location --source handbook
+```
+
+Sync scans one local folder per command. With a single folder source, omit `--source`. Otherwise specify its name. Check the folder and preview changes before using `--prune`. For single-file updates, the supplied file path must end in the stored relative path. Use `--source` to narrow a match or `--document-id <id>` to target a specific document from a file with the same extension.
+
 Folder scans recurse through Markdown (`.md`, `.markdown`), text (`.txt`) and PDF files. Supply UTF-8 or BOM-marked text. PDFs need an extractable text layer. Blank pages produce diagnostics. Image-only PDFs require external OCR before import. A file registered individually is refreshed with `update`. Sync only scans registered folders.
 
-A rename creates a new path. Missing paths stay searchable until pruned. A failed read preserves the old revision and prevents pruning that source. Nested symbolic links are skipped and prevent pruning that source. Other healthy folders still sync. Removing a stored document never deletes the source file. A later sync imports it again if present.
+A rename creates a new path. Missing paths stay searchable until pruned. A failed read preserves the old revision and prevents pruning that source. Nested symbolic links are skipped and prevent pruning that source. Removing a stored document never deletes the source file. A later sync imports it again if present.
 
 If a write is interrupted, the next write retries pending indexing. A missing index is reported by `collection info` and rebuilt on the next write. Search omits stale revisions and reports incomplete indexing. Use `collection reindex` to rebuild from stored text without reconnecting the source folders. A management failure returns a nonzero exit status. Check stderr for the offending paths.
 
@@ -177,13 +228,14 @@ dotnet build
 dotnet test
 export RECALL_BIN="$PWD/artifacts/linux-x64/recall"
 python3 tests/integration/cli.py
+python3 tests/integration/archives.py
 python3 tests/integration/mcp.py
 python3 tests/integration/recovery.py
 ```
 
 See the [web design](docs/web-design.md), [implementation record](docs/web-implemention-record.md), [release validation](docs/release-validation.md) and example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
 
-To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, live MCP, web API, sync and crash-recovery suites against a temporary read-only installation. With both models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
+To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, workspace and collection transfer, live MCP, web API, sync and crash-recovery suites against a temporary read-only installation. With both models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
 
 For end-to-end UI checks, install Playwright and Chromium in your test environment. The application itself uses only the assets shipped in the archive.
 

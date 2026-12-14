@@ -7,7 +7,7 @@ Recall is an MCP-native retrieval-augmented generation (RAG) server. Users manag
 1. A user selects a collection and supplies a folder of documents to the CLI.
 2. Recall reads supported files and stores their content in its local database. Each collection can hold many documents.
 3. An agent queries the collection through MCP. Recall searches the stored content, so the source folder can be offline during a query.
-4. The user adds or edits files in the folder and runs the CLI sync command.
+4. The user adds or edits files and supplies the local folder path to the CLI sync command.
 5. Subsequent queries reflect the synchronized content. Until sync runs, agents can still query the previously stored version.
 
 ## Initial release
@@ -32,7 +32,9 @@ The CLI must let users target a collection and perform the following operations.
 | Import folder | Read supported documents from a user-supplied folder into the collection. |
 | Sync folder | Add new files and update changed documents. Repeating a sync with unchanged files must leave the collection unchanged. |
 
-Recall must retain enough information to match a source file to its stored document across syncs. The behavior for deleted and renamed files remains open.
+Identify documents by logical source and source-relative path. Keep absolute source locations out of storage. A sync uses a caller-supplied local path and scans one folder source. Keep missing documents searchable unless the user requests pruning and the scan succeeds.
+
+Support sharing a single collection with another workspace and moving an entire workspace to another computer with its index and selected model. Search must work after transfer without the original source files or a network connection.
 
 ### MCP queries
 
@@ -52,12 +54,13 @@ The retrieval method remains open. Full-text search, embedding-based retrieval, 
 4. Edit that passage in the source folder and add a third file. Verify the stored passage stays unchanged until sync.
 5. Sync twice. Verify the collection contains three documents and the query returns the revised passage.
 6. Remove a document through the CLI and restart the server. Verify the remaining documents are searchable and the removed document no longer appears.
+7. Export the workspace and restore it into a fresh home with no source files and no network. Verify that model selection, search results and document IDs match. Supply a different local folder and verify that an unchanged sync preserves revisions.
+8. Export one collection, import it into another populated workspace and verify that unrelated documents stay private and existing collections remain intact.
 
 ## Open decisions
 
 - Which retrieval method best fits the target documents and deployment constraints?
 - Which file formats should the first release support, and should folder imports include subfolders?
-- How should sync handle deleted or renamed files, unreadable files, and conflicts between CLI changes and the source folder?
 - How should users create and select collections, and how should an MCP client specify the collection to query?
 
 ## Future work
