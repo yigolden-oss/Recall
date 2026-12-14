@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright, expect
 from web import Web
 
 
-class Browser(Web):
+class BrowserCase(Web):
     @classmethod
     def setUpClass(cls):
         cls.engine = os.environ.get("RECALL_TEST_BROWSER", "chromium")
@@ -65,6 +65,8 @@ class Browser(Web):
         self.assertNotIn(self.token, page.content())
         return page
 
+
+class Browser(BrowserCase):
     def test_access(self):
         with self.serve():
             page = self.open()
