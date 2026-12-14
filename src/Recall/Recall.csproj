@@ -3,9 +3,12 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>recall</AssemblyName>
     <PublishAot>true</PublishAot>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../catalog/*" LogicalName="catalog/%(Filename)%(Extension)" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Recall.Web.Contracts/Recall.Web.Contracts.csproj" />
     <ProjectReference Include="../Recall.Core/Recall.Core.csproj" />
     <ProjectReference Include="../Recall.Sqlite/Recall.Sqlite.csproj" />
     <ProjectReference Include="../Recall.Search/Recall.Search.csproj" />

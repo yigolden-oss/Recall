@@ -20,6 +20,7 @@ internal static partial class Program
         AddSearch(root);
         root.Add(ModelCommands());
         root.Add(Mcp.Command());
+        root.Add(Web.Serve.Command());
         return await root.Parse(args).InvokeAsync();
     }
 

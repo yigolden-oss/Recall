@@ -1,6 +1,6 @@
 # Recall Web UI implementation plan and record
 
-**Next step** — Start 01 by publishing a minimal Fluent page and a NativeAOT host together. No web implementation steps have been verified yet.
+**Next step** — Complete browser access in 03, then add the collection picker and read routes.
 
 The [web design](web-design.md) extends the [requirements](requirements.md) beyond the initial CLI release. Keep the [CLI](../README.md), stdio MCP server and browser on the same local workspace. The first usable milestone lets a visitor inspect and search stored revisions with the source folder offline. Management follows once access controls and write coordination are tested.
 
@@ -13,8 +13,8 @@ The [web design](web-design.md) extends the [requirements](requirements.md) beyo
 
 | Step | Deliverable | Depends on | Status |
 | --- | --- | --- | --- |
-| 01 | Published host and browser compatibility | — | Planned |
-| 02 | Serve lifecycle and workspace credentials | 01 | Planned |
+| 01 | Published host and browser compatibility | — | Done |
+| 02 | Serve lifecycle and workspace credentials | 01 | Done |
 | 03 | API access controls and browser sign-in | 02 | Planned |
 | 04 | Workspace navigation and collection reads | 03 | Planned |
 | 05 | Stored document browser | 04 | Planned |
@@ -143,3 +143,13 @@ Copy the template below for each session. Append entries in chronological order.
 - Remaining issues, skipped checks or blockers
 - Next action
 ```
+
+### 2026-12-14 — Step 01 — Done
+
+Published with .NET 11.0.100, Fluent components and Icons 4.14.5, browser trimming and Linux x64 NativeAOT. Chromium 160 opened a local page, fetched access JSON, rendered a typed grid and icon, and opened and closed a dialog. Resource bodies totaled 3,696,786 compressed bytes excluding the entry page. The executable was 34,922,664 bytes.
+
+The initial grid used AsQueryable and triggered IL3050. A typed ItemsProvider avoided dynamic queries. Route discovery lost a component constructor after trimming, so the shell uses direct component references. JS interop needed generated metadata for ordinary arguments. InteropJson adds it to the pinned runtime's protected options before startup. Retest this accessor when upgrading .NET. Reflection defaults and AOT analyzers remain enabled as configured by the repository. The published import map needs its own CSP hash to resolve runtime modules.
+
+### 2026-12-14 — Step 02 — Done
+
+Added serve, packaged asset lookup and workspace credentials. The three Hosting tests in tests/integration/web.py passed on the native publish from an unrelated directory. They exercise simultaneous startup, separate workspaces, rotation, unsafe permissions, occupied ports, deep links, headers, missing web assets, CLI independence and graceful SIGINT. Linux x64 is the target. Serve fails closed on Windows pending a private file ACL implementation. Repeat from a read-only archive in 12.

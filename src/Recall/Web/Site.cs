@@ -1,0 +1,105 @@
+using System.Security.Cryptography;
+using System.Text;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Recall.Web;
+
+// Resolve only packaged names. No part of a request is passed to a filesystem API.
+internal sealed class Site
+{
+    private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
+
+    public string ImportMapHash { get; }
+
+    public Site()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "web");
+        if (Directory.Exists(root) && new DirectoryInfo(root).LinkTarget == null)
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (string file in Directory.EnumerateFiles(root, "*", options))
+            {
+                _files.Add("/" + Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'), file);
+            }
+        }
+        if (!_files.ContainsKey("/index.html") || !_files.ContainsKey("/_framework/blazor.webassembly.js"))
+        {
+            throw new FileNotFoundException("Missing web assets. Install the complete web/ directory beside recall.");
+        }
+
+        // The SDK emits an inline import map for fingerprinted runtime modules.
+        const string marker = """<script type="importmap">""";
+        string html = File.ReadAllText(_files["/index.html"]).ReplaceLineEndings("\n");
+        int start = html.IndexOf(marker, StringComparison.Ordinal);
+        int end = html.IndexOf("</script>", Math.Max(0, start), StringComparison.Ordinal);
+        if (start < 0 || end < start + marker.Length)
+        {
+            throw new InvalidDataException("Missing import map. Republish the Recall web assets.");
+        }
+        string map = html[(start + marker.Length)..end];
+        ImportMapHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(map)));
+    }
+
+    public void Map(WebApplication app) => app.MapFallback("/{**path}", Respond).AllowAnonymous();
+
+    private static bool Navigation(string path) => path.TrimEnd('/').Split('/') is
+        [""] or ["", "models"] or ["", "collections", _, "documents" or "search" or "sync" or "info"]
+        or ["", "collections", _, "documents", _];
+
+    private async Task Respond(HttpContext context)
+    {
+        HttpRequest request = context.Request;
+        string path = request.Path.Value ?? "/";
+        bool shell = Navigation(path);
+        if (shell)
+        {
+            path = "/index.html";
+        }
+        if ((!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)) ||
+            !_files.TryGetValue(path, out string? file) || path.EndsWith(".br") || path.EndsWith(".gz"))
+        {
+            await ManagementAccess.Error(context, 404, "not_found", "Unknown route or asset.");
+            return;
+        }
+
+        HttpResponse response = context.Response;
+        response.ContentType = Path.GetExtension(path) switch
+        {
+            ".wasm" => "application/wasm",
+            ".css" => "text/css",
+            ".html" => "text/html; charset=utf-8",
+            ".js" => "text/javascript",
+            ".svg" => "image/svg+xml",
+            ".json" or ".map" => "application/json",
+            ".png" => "image/png",
+            _ => "application/octet-stream"
+        };
+        if (path != "/index.html")
+        {
+            string fingerprint = Path.GetFileNameWithoutExtension(path).Split('.')[^1];
+            response.Headers.CacheControl = path.StartsWith("/_framework/") && fingerprint.Length == 10 && fingerprint.All(char.IsAsciiLetterOrDigit)
+                ? "public, max-age=31536000, immutable" : "no-cache";
+        }
+        response.Headers.Vary = "Accept-Encoding";
+        foreach (var encoding in request.GetTypedHeaders().AcceptEncoding.OrderByDescending(e => e.Quality ?? 1))
+        {
+            if (encoding.Quality == 0 || encoding.Value.Value is not ("br" or "gzip"))
+            {
+                continue;
+            }
+            if (_files.TryGetValue(path + (encoding.Value.Value == "br" ? ".br" : ".gz"), out string? compressed))
+            {
+                response.Headers.ContentEncoding = encoding.Value.Value;
+                file = compressed;
+                break;
+            }
+        }
+        response.ContentLength = new FileInfo(file).Length;
+        if (HttpMethods.IsGet(request.Method))
+        {
+            await response.SendFileAsync(file, context.RequestAborted);
+        }
+    }
+}

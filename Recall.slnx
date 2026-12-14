@@ -5,5 +5,7 @@
   <Project Path="src/Recall.Extraction/Recall.Extraction.csproj" />
   <Project Path="src/Recall.Search/Recall.Search.csproj" />
   <Project Path="src/Recall.Sqlite/Recall.Sqlite.csproj" />
+  <Project Path="src/Recall.Web/Recall.Web.csproj" />
+  <Project Path="src/Recall.Web.Contracts/Recall.Web.Contracts.csproj" />
   <Project Path="tests/Recall.Tests/Recall.Tests.csproj" />
 </Solution>

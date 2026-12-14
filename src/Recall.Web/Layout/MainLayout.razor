@@ -1,0 +1,13 @@
+
+<FluentLayout>
+    @ChildContent
+</FluentLayout>
+
+<FluentToastProvider />
+<FluentDialogProvider />
+<FluentTooltipProvider />
+<FluentMenuProvider />
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -1,0 +1,95 @@
+using System.CommandLine;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+using Recall.Core;
+using Recall.Embeddings;
+using Recall.Sqlite;
+using Recall.Web.Contracts;
+
+namespace Recall.Web;
+
+internal static class Serve
+{
+    public static Command Command()
+    {
+        var port = new Option<int>("--port") { DefaultValueFactory = _ => 5278, Description = "Local HTTP port" };
+        var rotate = new Option<bool>("--rotate-token") { Description = "Replace the workspace management token" };
+        var command = new Command("serve", "Open the local web workspace") { port, rotate };
+        command.SetAction(async (args, cancellation) =>
+        {
+            try
+            {
+                await Run(args.GetValue(port), args.GetValue(rotate), cancellation);
+                return 0;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"recall: {error.Message}");
+                return 1;
+            }
+        });
+        return command;
+    }
+
+    private static async Task Run(int port, bool rotate, CancellationToken cancellation)
+    {
+        if (port is < 1 or > 65535)
+        {
+            throw new ArgumentException("Choose a port from 1 to 65535 with --port.");
+        }
+
+        var site = new Site();
+        var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        {
+            ContentRootPath = AppContext.BaseDirectory,
+            EnvironmentName = Environments.Production
+        });
+        // Never inherit extra endpoints or emit request URLs (including the launch token).
+        builder.Configuration.Sources.Clear();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.AddServerHeader = false;
+            options.ListenLocalhost(port);
+            options.Limits.MaxRequestBodySize = 64 * 1024;
+            options.Limits.MaxConcurrentConnections = 128;
+        });
+        await using WebApplication app = builder.Build();
+        string host = port == 80 ? "localhost" : $"localhost:{port}";
+        string origin = $"http://{host}";
+        var access = new ManagementAccess(home, host, site.ImportMapHash);
+        app.UseRouting();
+        app.Use(access.Guard);
+        app.MapGet("/api/access", (HttpContext context) => TypedResults.Json(
+            new Access(access.WorkspaceId, access.Valid(context.Request) ? "manage" : "read-only"), ApiJson.Default.Access)).AllowAnonymous();
+        site.Map(app);
+
+        using (home.LockWriter())
+        {
+            using var models = new Models(home);
+            using var store = new Store(home, true, models.Initial);
+            access.Initialize(rotate);
+        }
+
+        try
+        {
+            await app.StartAsync(cancellation);
+        }
+        catch (IOException e)
+        {
+            throw new IOException($"Cannot listen on {origin}. Choose another port with recall serve --port <number>.", e);
+        }
+        Console.WriteLine($"Recall is listening on localhost.\nOpen {origin}/?token={access.Token}\nPress Ctrl+C to stop.");
+        await app.WaitForShutdownAsync(cancellation);
+    }
+}
