@@ -13,10 +13,36 @@ internal static partial class Program
         list.SetAction(p => ShowModels(p, null));
         var info = new Command("info", "Inspect a model revision") { key };
         info.SetAction(p => ShowModels(p, p.GetRequiredValue(key)));
+        var directory = new Argument<string>("directory");
+        var install = new Command("install", "Validate and install a local model directory") { directory };
+        install.SetAction(p => Install(p, models => models.Install(p.GetRequiredValue(directory))));
+        var download = new Command("download", "Download multilingual-e5-small@int8-v1 or multilingual-e5-small@fp32-v1") { key };
+        download.SetAction(p => Install(p, models => Download.Install(models, p.GetRequiredValue(key))));
+        var remove = new Command("remove", "Remove an inactive user package") { key };
+        remove.SetAction(p => Run(true, store =>
+        {
+            using var models = new Models(store.Home);
+            models.Remove(p.GetRequiredValue(key), store.State().Profile);
+            return 0;
+        }));
+        group.Add(install);
+        group.Add(download);
+        group.Add(remove);
         group.Add(list);
         group.Add(info);
         return group;
     }
+
+    private static int Install(ParseResult p, Func<Models, Package> action) => Run(true, store =>
+    {
+        using var models = new Models(store.Home);
+        var package = action(models);
+        if (p.GetValue(Json))
+            WriteJson(models.List(store.State(), package.Key));
+        else
+            Console.WriteLine($"Installed {package.Key}. Run recall model use {package.Key} to activate.");
+        return 0;
+    });
 
     private static int ShowModels(ParseResult p, string? key) => Run(false, store =>
     {

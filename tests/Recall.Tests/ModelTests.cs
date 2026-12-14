@@ -8,6 +8,48 @@ namespace Recall.Tests;
 public class ModelTests
 {
     [TestMethod]
+    public void AtomicInstallationAndRemoval()
+    {
+        var root = Environment.GetEnvironmentVariable("RECALL_TEST_MODELS");
+        if (root == null)
+            Assert.Inconclusive("Set RECALL_TEST_MODELS to the directory containing both catalog revisions.");
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var home = new Workspace(temp.FullName);
+            using var models = new Models(home, root);
+            const string key = "multilingual-e5-small@int8-v1";
+            var bundled = models.Find(key);
+            Assert.Throws<ArgumentException>(() => models.Remove(key, null));
+            var installed = models.Install(bundled.Directory);
+            Assert.AreEqual("user", installed.Source);
+            Assert.Throws<InvalidOperationException>(() => models.Remove(key, installed.Profile));
+            Assert.Throws<IOException>(() => models.Stage(stage =>
+            {
+                File.WriteAllText(Path.Combine(stage, "partial"), "partial");
+                throw new IOException("interrupted");
+            }));
+            var other = temp.CreateSubdirectory("test");
+            var manifestFile = Path.Combine(other.FullName, "manifest.json");
+            string json = File.ReadAllText(Path.Combine(bundled.Directory, "manifest.json"));
+            File.WriteAllText(manifestFile, json.Replace("model.onnx", "../model.onnx"));
+            Assert.Throws<InvalidDataException>(() => models.Install(other.FullName));
+            File.WriteAllText(manifestFile, json);
+            foreach (var file in new[] { "model.onnx", "tokenizer.json", "LICENSE" })
+                File.WriteAllText(Path.Combine(other.FullName, file), "bad");
+            Assert.Throws<InvalidDataException>(() => models.Install(other.FullName));
+            Assert.IsEmpty(Directory.GetFileSystemEntries(home.Staging));
+            Assert.AreEqual(installed.Profile, models.Discover(key).Single(x => x.Source == "user").Profile);
+            models.Remove(key, null);
+            Assert.AreEqual("bundled", models.Discover(key).Single().Source);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [TestMethod]
     public void InvalidPackageIsVisible()
     {
         var temp = Directory.CreateTempSubdirectory();

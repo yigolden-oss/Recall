@@ -5,6 +5,7 @@
     <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../catalog/*" LogicalName="catalog/%(Filename)%(Extension)" />
     <ProjectReference Include="../Recall.Core/Recall.Core.csproj" />
     <ProjectReference Include="../Recall.Sqlite/Recall.Sqlite.csproj" />
     <ProjectReference Include="../Recall.Search/Recall.Search.csproj" />
