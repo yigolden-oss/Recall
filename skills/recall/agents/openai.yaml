@@ -1,0 +1,3 @@
+interface:
+  display_name: "Recall CLI"
+  short_description: "Search and manage local Recall document collections"

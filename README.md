@@ -20,6 +20,20 @@ recall sync engineering
 
 By default, data lives under the user's local application data directory in `Recall`, typically `~/.local/share/Recall` on Linux. Set `RECALL_HOME` to an **absolute local directory** to change it. Use the same account and home for the CLI, web server and MCP host. The database and indexes contain document text. Keep this directory private.
 
+## Use Recall with an AI agent
+
+Copy the entire [`skills/recall`](skills/recall) folder into your agent's skills directory. For Codex, run this from the repository root on the target machine.
+
+```sh
+skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
+mkdir -p "$skills_dir"
+cp -R skills/recall "$skills_dir/"
+```
+
+The skill uses the [installed CLI](#quick-start). Give the agent shell access to `recall` on the same account and with the same `RECALL_HOME` as your terminal. No repository checkout or running server is needed after copying.
+
+After the quick start, try asking “Use $recall to find when sessions expire in engineering and cite the source lines.”
+
 ## Open the web workspace
 
 Run this from any working directory, including before you create a collection.
