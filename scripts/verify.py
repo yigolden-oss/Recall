@@ -24,7 +24,10 @@ def installed(name):
         with tarfile.open(archive) as tar:
             tar.extractall(work, filter="data")
         install = work / "recall"
-        for asset in ["recall", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/packages.txt"]:
+        for asset in ["recall", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/packages.txt",
+                      "licenses/FluentUI.txt", "web/index.html", "web/bootstrap.js", "web/Recall.Web.styles.css",
+                      "web/_framework/blazor.webassembly.js",
+                      "web/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.lib.module.js"]:
             if not (install / asset).is_file():
                 raise SystemExit(f"Missing {asset} in {name}")
         try:
@@ -82,6 +85,7 @@ def main():
     parser.add_argument("--full", action="store_true", help="Include real model, upgrade and strace checks")
     parser.add_argument("--benchmark", action="store_true", help="Benchmark all three profiles after the full checks")
     parser.add_argument("--bundle", action="store_true", help="Also verify the optional archive containing local models")
+    parser.add_argument("--browser", action="store_true", help="Run Chromium via the Python Playwright package")
     args = parser.parse_args()
     full = args.full or args.benchmark
     if full and not os.environ.get("RECALL_TEST_MODELS"):
@@ -92,7 +96,11 @@ def main():
         env = dict(os.environ, RECALL_BIN=str(install / "recall"))
         if full:
             env["RECALL_TEST_MODELS"] = str(Path(env["RECALL_TEST_MODELS"]).resolve())
-        cases = ["cli", "mcp", "recovery"]
+        else:
+            env.pop("RECALL_TEST_MODELS", None)
+        cases = ["cli", "mcp", "recovery", "web"]
+        if args.browser:
+            cases.append("browser")
         if full:
             cases += ["models", "distribution", "offline"]
         for test in cases:

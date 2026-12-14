@@ -1,6 +1,6 @@
 # Recall Web UI implementation plan and record
 
-**Next step** — Package the trimmed browser and native host together and rerun all acceptance checks for 12.
+**Next step** — Finish the accessibility and recovery checks, then validate the final standard and model-bundled archives.
 
 The [web design](web-design.md) extends the [requirements](requirements.md) beyond the initial CLI release. Keep the [CLI](../README.md), stdio MCP server and browser on the same local workspace. The first usable milestone lets a visitor inspect and search stored revisions with the source folder offline. Management follows once access controls and write coordination are tested.
 
@@ -24,7 +24,7 @@ The [web design](web-design.md) extends the [requirements](requirements.md) beyo
 | 09 | Document and folder management | 05, 08 | Done |
 | 10 | Sync preview and confirmed application | 09 | Done |
 | 11 | Models and search availability | 06, 08 | Done |
-| 12 | Distribution and acceptance evidence | 10, 11 | Planned |
+| 12 | Distribution and acceptance evidence | 10, 11 | In progress |
 
 ## Milestone 1 — Browse and search offline
 
@@ -183,3 +183,9 @@ Synchronization.test_preview_apply passed with identical workspace file times an
 ### 2026-12-14 — Step 11 — Done
 
 Added global package management, a local catalog, confirmation for downloads and activation, and missing-model recovery. The web handlers use the same pinned download catalog and installation, activation and removal paths as the CLI. ModelRoutes and Browser.test_model_activation passed with local INT8 and FP32 fixtures. Activation and reindexing used stored text after deleting the source. The semantic paraphrase opened the exact stored range and matched CLI and MCP. Verified missing-package fallback, explicit failure, active removal refusal, switching, inactive removal and cancelling a download without installing anything. Network tracing follows in 12.
+
+### 2026-12-14 — Step 12 — In progress
+
+Packaged the trimmed browser, local Fluent assets and notices alongside the native host. The first read-only archive passed the CLI, MCP, recovery, API and Chromium checks without the optional model fixtures. The strengthened access matrix exposed WAL files created at first read. Startup now initializes them and leaves a connection open without a transaction or writer lease. Tests verify unchanged file sizes, modification times, pending work and index contents across anonymous reads and rejected writes. A port conflict no longer rotates credentials and a second server observes rotation in the same workspace.
+
+Chromium checks cover narrow layouts and reconnecting during a write. The Linux host trace found no outgoing connections during offline reads, preview, installation from disk, activation and reindexing. A confirmed download reached a refusing local proxy without the workspace token. Retest both archives with the real fixtures and record final sizes and checksums.

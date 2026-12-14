@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 
 from cli import Cli
+from web import Web
 from mcp import Server
 from models import MODEL, INT8
 
@@ -92,6 +93,76 @@ class Offline(Cli):
             # Fail on any attempted connection or packet, including failed DNS sends.
             self.assertIsNone(re.search(r"\b(connect|sendto|sendmsg|sendmmsg|bind|listen)\(", calls), calls[:1000])
         print(f"Verified {len(logs)} process trees with no connection or send attempts.")
+
+
+
+class WebOffline(Web):
+    def test_network(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+
+        # This proxy always refuses CONNECT, without forwarding any traffic.
+        targets = []
+        class Block(BaseHTTPRequestHandler):
+            def do_CONNECT(self):
+                targets.append((self.path, self.headers))
+                self.send_error(403)
+
+            def log_message(self, *args):
+                pass
+
+        c = "/collections/" + self.data("collection", "create", "work")["id"]
+        folder = self.cwd / "manuals"
+        folder.mkdir()
+        (folder / "guide.md").write_text("# Sessions\nSessions expire after 30 minutes.")
+        self.cli("add", "work", folder)
+        folder.rename(self.cwd / "unplugged")
+        model = Path(os.environ["RECALL_TEST_MODELS"]) / MODEL / "int8-v1"
+        query = {"query": "sessions"}
+        with ThreadingHTTPServer(("127.0.0.1", 0), Block) as proxy:
+            thread = Thread(target=proxy.serve_forever, daemon=True)
+            thread.start()
+            try:
+                uri = f"http://127.0.0.1:{proxy.server_port}"
+                self.env.update(https_proxy=uri, HTTPS_PROXY=uri, no_proxy="", NO_PROXY="")
+                for disabled in (True, False):
+                    log = self.cwd / "host-connect.log"
+                    trace = ["strace", "-qq", "-f", "-o", log, "-s", "0", "-e", "trace=connect"]
+                    if disabled:
+                        trace += ["-e", "inject=connect:error=ENETDOWN"]
+                    with self.serve(prefix=trace):
+                        self.request("/")
+                        self.api("/collections")
+                        self.api("/models")
+                        self.api(c + "/documents")
+                        self.api(c + "/sync/preview", "POST", {})
+                        self.api("/models/download", "POST", {"key": INT8}, status=401)
+                        self.api("/models/download", "POST", {"key": "unknown@1"}, self.token, status=400)
+                        if disabled:
+                            self.assertEqual("keyword", self.api(c + "/search", "POST", query)["mode"])
+                            self.write("/models/install", {"path": str(model)})
+                            self.write("/models/" + INT8 + "/use")
+                        self.assertEqual("hybrid", self.api(c + "/search", "POST", query)["mode"])
+                        self.write(c + "/reindex")
+                    calls = log.read_text()
+                    self.assertNotIn("connect(", calls, calls[:600])
+                    self.assertFalse(targets)
+                # Confirm the download path in a new process with only a loopback proxy.
+                with self.serve(prefix=trace):
+                    other = MODEL + "@fp32-v1"
+                    report = self.write("/models/download", {"key": other}, success=False)
+                    self.assertTrue(report["error"])
+                    self.assertEqual([INT8], [m["key"] for m in self.api("/models")["packages"]])
+                    self.assertTrue(targets)
+                    for target, headers in targets:
+                        self.assertEqual("huggingface.co:443", target)
+                        self.assertFalse("Authorization" in headers or self.token in str(headers))
+                    calls = [line for line in log.read_text().splitlines() if "connect(" in line]
+                    self.assertTrue(calls)
+                    self.assertTrue(all("127.0.0.1" in line and f"htons({proxy.server_port})" in line for line in calls), calls[:5])
+            finally:
+                proxy.shutdown()
+                thread.join(timeout=5)
 
 
 if __name__ == "__main__":

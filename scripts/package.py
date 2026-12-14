@@ -24,13 +24,18 @@ def digest(file):
 
 
 def notices(stage):
-    assets = json.loads((ROOT / "src/Recall/obj/project.assets.json").read_text())
-    folders = [Path(k) for k in assets["packageFolders"]]
-    packages = [name for name, dep in assets["targets"]["net11.0/" + RID].items()
-                if dep["type"] == "package" and ("runtime" in dep or "native" in dep)]
+    packages = {"Microsoft.NETCore.App.Runtime.linux-x64/11.0.0",
+                "Microsoft.AspNetCore.App.Runtime.linux-x64/11.0.0",
+                "Microsoft.NETCore.App.Runtime.Mono.browser-wasm/11.0.0"}
+    folders = set()
+    for project, rid in [("Recall", RID), ("Recall.Web", "browser-wasm")]:
+        assets = json.loads((ROOT / "src" / project / "obj/project.assets.json").read_text())
+        folders.update(Path(k) for k in assets["packageFolders"])
+        packages.update(name for name, dep in assets["targets"]["net11.0/" + rid].items()
+                        if dep["type"] == "package" and ("runtime" in dep or "native" in dep))
     licenses = stage / "licenses"
     shutil.copytree(ROOT / "licenses", licenses)
-    for name in packages + ["Microsoft.NETCore.App.Runtime.linux-x64/11.0.0"]:
+    for name in sorted(packages):
         package = next(f / name.lower() for f in folders if (f / name.lower()).exists())
         for file in package.iterdir():
             if file.name.lower().startswith(("license", "licence", "thirdparty", "third-party")):
@@ -68,6 +73,10 @@ def main():
         for name in FILES:
             shutil.copyfile(source / name, stage / name)
             (stage / name).chmod(0o755 if name == "recall" else 0o644)
+        web = source / "web"
+        if not (web / "index.html").is_file() or not (web / "_framework/blazor.webassembly.js").is_file():
+            raise SystemExit("Missing web assets. Run scripts/publish.sh before packaging.")
+        shutil.copytree(web, stage / "web")
         notices(stage)
         bundle(stage, work, args.model, args.default)
         archive = OUT / ("recall-" + RID + ("-models" if args.model else "") + ".tar.gz")
