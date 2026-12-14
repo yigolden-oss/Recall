@@ -105,6 +105,6 @@ python3 tests/integration/recovery.py
 
 The publish directory is `artifacts/linux-x64`. Packaging creates `artifacts/recall-linux-x64.tar.gz` and its SHA-256 file. To include models, pass repeated `--model /path/to/revision` arguments to the packaging script. Use `--default multilingual-e5-small@int8-v1` to select that bundled revision on first use.
 
-The source tree contains the requirements, CLI design, implementation record and release validation in `doc/`, plus example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
+The source tree contains the requirements, CLI design, implementation record and release validation in `docs/`, plus example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
 
 To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, live MCP, sync and crash-recovery suites against a temporary read-only installation. With both models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
