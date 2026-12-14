@@ -118,20 +118,52 @@ When supplied, `collections` is a nonempty array of allowed names. Offsets start
 
 ## Build and verify
 
-Use the pinned .NET 11.0.100 SDK, NativeAOT build prerequisites including clang and zlib development headers, and Python 3.11+ for the release scripts and process tests.
+### Publish the CLI from a fresh clone on Linux x64
+
+Install Git, the .NET SDK version pinned in `global.json` (11.0.100), and the NativeAOT build prerequisites, including Clang and zlib development headers.
+
+```sh
+git clone https://github.com/yigolden-oss/Recall.git
+cd Recall
+
+dotnet restore Recall.slnx
+dotnet build src/Recall.Web/Recall.Web.csproj -c Release
+dotnet publish src/Recall/Recall.csproj \
+  -c Release \
+  -r linux-x64 \
+  -o artifacts/linux-x64
+```
+
+The explicit Web build lets you catch browser build errors early. The CLI publish step automatically publishes the Blazor WebAssembly app and embeds its assets in the executable. For subsequent builds, run `./scripts/publish.sh linux-x64` from the repository root, including after changes to the web app.
+
+Start the server and open the private link printed in the terminal. Press Ctrl+C to stop it.
+
+```sh
+./artifacts/linux-x64/recall serve
+```
+
+The server streams assets directly from the executable. When deploying, keep `recall` and the four shared libraries together. No separate `web/` directory is needed.
+
+### Package and verify
+
+Use Python 3.11+ for packaging and process tests. To create a distribution archive from the published CLI, run the following from the repository root.
+
+```sh
+python3 scripts/package.py
+```
+
+Packaging creates `artifacts/recall-linux-x64.tar.gz` and its SHA-256 file. To include models, pass repeated `--model /path/to/revision` arguments to the packaging script. Use `--default multilingual-e5-small@int8-v1` to select that bundled revision on first use.
+
+Run the .NET tests, then point the integration suites at the published CLI.
 
 ```sh
 dotnet build
 dotnet test
-scripts/publish.sh linux-x64
-python3 scripts/package.py
 export RECALL_BIN="$PWD/artifacts/linux-x64/recall"
 python3 tests/integration/cli.py
 python3 tests/integration/mcp.py
 python3 tests/integration/recovery.py
 ```
-
-Building the CLI publishes the Blazor WebAssembly app and embeds its assets in the CLI. `recall serve` streams them directly from the executable. Rebuild the CLI after changing the web app. Run `artifacts/linux-x64/recall serve` to try the result. Packaging creates `artifacts/recall-linux-x64.tar.gz` and its SHA-256 file. To include models, pass repeated `--model /path/to/revision` arguments to the packaging script. Use `--default multilingual-e5-small@int8-v1` to select that bundled revision on first use.
 
 See the [web design](docs/web-design.md), [implementation record](docs/web-implemention-record.md), [release validation](docs/release-validation.md) and example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
 
