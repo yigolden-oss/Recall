@@ -1,6 +1,6 @@
 # Recall Web UI and `recall serve`
 
-**Status** — Proposed design. This extends the [original requirements](requirements.md) and follows the [current CLI](../README.md) where the requirements leave behavior open.
+**Status** — Implemented for Linux x64. See the [implementation record](web-implemention-record.md) and [release validation](release-validation.md). This extends the [original requirements](requirements.md) and follows the [current CLI](../README.md) where the requirements leave behavior open.
 
 Recall opens a local workspace for browsing the knowledge base, checking what an agent can retrieve, and managing the same data as the CLI. The central distinction in the interface is between **the stored revision** and **the file on disk**. A user can inspect and query the former even when the latter is unavailable.
 
@@ -80,7 +80,7 @@ Accept Markdown (`.md`, `.markdown`), UTF-8 or BOM-marked text (`.txt`) and PDFs
 
 Place the query, mode, limit and **Search** button on one line where space permits. Scope every request to the selected collection. Default to **Auto** by omitting the mode, with limit 10 and allowed range 1–1000. Offer **Keyword**, **Semantic** and **Hybrid**. Display the effective mode and any fallback reason. Explain unavailable modes and link to Models. Never silently change an explicitly requested mode.
 
-Show ranked passages with path, revision, heading and available page or line references. Expand neighboring passages in place or open the document at the cited range. Highlight the exact stored range, even for a semantic match with no shared keywords. If the revision has changed, offer to rerun the search. Provide **Copy citation** and **View JSON**. Show rank only because the current citation contract has no numeric score.
+Show ranked passages with path, revision, heading and available page or line references. Keep the full ranking in memory and display up to 25 passages per page. Expand neighboring passages in place or open the document at the cited range. Highlight the exact stored range, even for a semantic match with no shared keywords. If the revision has changed, offer to rerun the search. Provide **Copy citation** and **View JSON**. Show rank only because the current citation contract has no numeric score.
 
 Distinguish no matches, unavailable model, incomplete indexing and request failure. When results are incomplete, keep valid hits visible and link to Collection for recovery. Searches must work with the network disconnected and source folders absent.
 
@@ -118,7 +118,7 @@ This design assumes a trusted local machine. **Anonymous reads expose stored tex
 1. Bind Kestrel only to loopback and use the advertised `localhost` origin. Validate Host and port, reject foreign browser origins and cross-site API requests, and do not enable cross-origin access. Permit native clients without an Origin header subject to the same token rules.
 2. Generate a random 256-bit URL-safe token once per workspace. Create it atomically in a user-only file under the resolved Recall home, outside the public asset tree. Reuse it across runs. Fail closed if permissions are unsafe. Support explicit rotation with `recall serve --rotate-token` on restart.
 3. Print the token only in the requested CLI launch URL. Serve the entry page with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Before Blazor startup, a small local bootstrap script reads the token and removes it with `history.replaceState`. Exclude query strings and authorization headers from logs, diagnostics and telemetry. Terminal scrollback and copied launch links remain sensitive.
-4. Validate the candidate via `GET /api/access` using `Authorization: Bearer <token>`. Return only the access mode. Accept the query token solely as a browser bootstrap mechanism. API handlers never authorize from the query string. Send the bearer only to same-origin endpoints that need it. Never forward it to model download hosts.
+4. Validate the candidate via `GET /api/access` using `Authorization: Bearer <token>`. Return only the access mode. Accept the query token solely as a browser bootstrap mechanism. API handlers never authorize from the query string. For same-origin POST and DELETE requests the client sends only the origin as a referrer, so Firefox can supply a verifiable Origin header. The page itself keeps its no-referrer policy. Send the bearer only to same-origin endpoints that need it. Never forward it to model download hosts.
 5. Keep the validated token in memory and offer **Remember on this browser** as an opt-in. Cache it in `localStorage` under a workspace-specific key using a nonsecret workspace identifier from the server. Revalidate on return. A new launch token takes precedence. If storage is unavailable, continue in memory. **Forget token** clears both copies and signals other tabs. A rejected token returns the UI to read-only mode without replaying the action.
 6. Render document text, filenames and diagnostics as untrusted text. Restrict scripts, connections and other resources to local assets with a content security policy tested against the published WASM runtime and Fluent components. Disallow framing and third-party scripts. Serve only packaged assets from a fixed root. Never expose arbitrary file reads or directory enumeration.
 
@@ -155,8 +155,8 @@ Return `202 Accepted` and a status URL for long writes. Keep operation records i
 | Boundary | Responsibility |
 | --- | --- |
 | `src/Recall` | Add the serve command, loopback host and [NativeAOT-compatible ASP.NET Core Minimal APIs](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot). Use `CreateSlimBuilder`, explicit route registration and generated request delegates. |
-| Proposed `src/Recall.Web` | Standalone Blazor WebAssembly SPA, Fluent components, browser state and typed HTTP client. No SQLite, inference runtime or filesystem dependencies. |
-| Proposed `src/Recall.Web.Contracts` | Small request and response records, operation states and source-generated JSON metadata shared by both targets. |
+| `src/Recall.Web` | Standalone Blazor WebAssembly SPA, Fluent components, browser state and typed HTTP client. No SQLite, inference runtime or filesystem dependencies. |
+| `src/Recall.Web.Contracts` | Small request and response records, operation states and source-generated JSON metadata shared by both targets. |
 | Existing application services | Reuse workspace resolution, storage, extraction, ingestion, retrieval and model lifecycle. Extract command-only logic where necessary. Do not invoke CLI subprocesses to implement REST. |
 
 Use the repository's pinned .NET SDK. Keep CLI NativeAOT publishing independent of browser trimming. Respect the existing disabled reflection-based JSON default. Use explicit `JsonSerializerContext` entries for all payloads, including errors and nested collections. Scope reads to the current collection ID per request. A process-long MCP `Session` would freeze collection membership at startup. Coordinate writes with `Workspace.LockWriter()` across HTTP and CLI, releasing it after each operation. Never hold it for the server lifetime.

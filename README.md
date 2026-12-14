@@ -1,10 +1,10 @@
 # Recall
 
-Recall stores local documents and serves cited passages over the command line and MCP stdio. A folder can go offline after import. Search uses the last stored revision until you update or sync it. Only `model download` uses the internet.
+Recall stores documents locally. Browse and search in a [web workspace](#open-the-web-workspace), use the command line or connect an MCP client over stdio. Search returns cited passages from the last stored revision, even after you disconnect the source folder. Only an explicit model download needs internet access.
 
 ## Quick start
 
-Extract the Linux x64 archive and keep the executable and four shared libraries together. Put that directory on `PATH` or use the full path to `recall`. The NativeAOT executable runs as a standard user with embedded SQLite. No .NET installation or database service is needed on the target machine.
+Extract the Linux x64 archive and keep the executable, four shared libraries and `web/` directory together. Put that directory on `PATH` or use the full path to `recall`. The NativeAOT executable runs as a standard user with embedded SQLite. No .NET installation or database service is needed on the target machine.
 
 ```sh
 mkdir -p manuals
@@ -18,7 +18,35 @@ recall sync engineering --dry-run
 recall sync engineering
 ```
 
-By default, data lives under the user's local application data directory in `Recall`, typically `~/.local/share/Recall` on Linux. Set `RECALL_HOME` to an **absolute local directory** to change it. Use the same account and home for the CLI and MCP host. The database and indexes contain document text. Keep this directory private.
+By default, data lives under the user's local application data directory in `Recall`, typically `~/.local/share/Recall` on Linux. Set `RECALL_HOME` to an **absolute local directory** to change it. Use the same account and home for the CLI, web server and MCP host. The database and indexes contain document text. Keep this directory private.
+
+## Open the web workspace
+
+Run this from any working directory, including before you create a collection.
+
+```sh
+recall serve
+```
+
+Open the private link printed in the terminal to manage the workspace. Recall listens on loopback at `http://localhost:5278` and leaves browser launch to you. Use `recall serve --port 5280` if the address is busy. Keep the terminal running. Ctrl+C stops the server after accepted writes finish.
+
+**Use this on a trusted machine.** Anyone who can reach this local port can read stored documents, source paths, search results, model details and registered-folder previews. The token protects changes. Do not forward the port or expose it through a proxy.
+
+- **Documents** lets you create a collection, add files or recursively import a folder. Enter an absolute path on the machine running Recall. The reader uses stored text, including extracted PDF text. Refresh checks for CLI changes. Update from file reads the original again.
+- **Search** defaults to Auto. Open a result to see the cited range, or expand its context, copy the citation or inspect the JSON. Back restores the previous search in this tab.
+- **Sync** previews only registered folders. Missing files stay searchable by default. To prune, enable **Remove missing files**, review the listed paths and confirm. A changed plan needs a fresh preview.
+- **Collection** shows pending work and sources. Rebuild the shared index from stored text here, or copy a scoped configuration for your MCP client. The client starts its own stdio process.
+- **Models** manages the whole workspace. Install from a local directory or explicitly confirm a catalog download. Activate a model separately to rebuild the index across all collections.
+
+### Access and recovery
+
+Opening the address without the launch token gives read-only access unless this browser remembers a valid token. The browser removes the token from the address before starting the app and keeps it in memory by default. Protect terminal scrollback and copied launch links. The access menu also controls the light, dark and system themes.
+
+**Remember on this browser** saves the token for this workspace in browser storage. A different service later using the same origin could read it. **Forget token** clears saved access and signs out other open tabs on that origin. After a port change, reopen the private link. If a link leaks, restart with `recall serve --rotate-token` to invalidate it.
+
+On Linux, `management.token` in the Recall home must be a private file with mode `0600`. Keep the home outside `web/` and remove group and other write access. The server requires Unix file permissions. If assets are missing, restore the complete `web/` directory from the same build. Other commands run independently.
+
+The CLI and web workspace share a single writer. If another write is running, let it finish before trying again. After a disconnect, use **Reconnect** to check progress. Operation history lives in memory for up to 30 minutes and keeps the latest 64 operations. After a restart or lost response, check the refreshed collection or model status before repeating a change. The browser never automatically retries a write.
 
 ## Manage documents
 
@@ -103,8 +131,21 @@ python3 tests/integration/mcp.py
 python3 tests/integration/recovery.py
 ```
 
-The publish directory is `artifacts/linux-x64`. Packaging creates `artifacts/recall-linux-x64.tar.gz` and its SHA-256 file. To include models, pass repeated `--model /path/to/revision` arguments to the packaging script. Use `--default multilingual-e5-small@int8-v1` to select that bundled revision on first use.
+The publish script trims the standalone Blazor WebAssembly app and stages it under `web/` beside the NativeAOT host in `artifacts/linux-x64`. Run `artifacts/linux-x64/recall serve` to try the result. Packaging creates `artifacts/recall-linux-x64.tar.gz` and its SHA-256 file. To include models, pass repeated `--model /path/to/revision` arguments to the packaging script. Use `--default multilingual-e5-small@int8-v1` to select that bundled revision on first use.
 
-The source tree contains the requirements, CLI design, implementation record and release validation in `docs/`, plus example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
+See the [web design](docs/web-design.md), [implementation record](docs/web-implemention-record.md), [release validation](docs/release-validation.md) and example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
 
-To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, live MCP, sync and crash-recovery suites against a temporary read-only installation. With both models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
+To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, live MCP, web API, sync and crash-recovery suites against a temporary read-only installation. With both models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
+
+For end-to-end UI checks, install Playwright and Chromium in your test environment. The application itself uses only the assets shipped in the archive.
+
+```sh
+python3 -m pip install playwright
+python3 -m playwright install chromium
+python3 scripts/verify.py --browser
+# To exercise Firefox as well
+python3 -m playwright install firefox
+RECALL_TEST_BROWSER=firefox python3 tests/integration/browser.py -v
+# With both model fixtures and the optional model archive available
+python3 scripts/verify.py --benchmark --bundle --browser
+```
