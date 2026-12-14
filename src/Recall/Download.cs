@@ -5,31 +5,35 @@ namespace Recall;
 // This is the only command that may initiate network access.
 internal static class Download
 {
-    private const string BaseUrl = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/";
+    private const string E5Url = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/";
+
+    private const string QwenUrl = "https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX/resolve/c25a394dd583836952667c12f008335071b3f43d/";
+
+    internal sealed record Entry(string BaseUrl, string Graph, long Bytes, string ManifestFile, string License = "LICENSE");
 
     // Pinned graph and tokenizer transfer sizes. Listing the catalog must stay offline.
-    internal static readonly IReadOnlyDictionary<string, (string Graph, long Bytes)> Catalog =
-        new Dictionary<string, (string, long)>
+    internal static readonly IReadOnlyDictionary<string, Entry> Catalog =
+        new Dictionary<string, Entry>
         {
-            ["multilingual-e5-small@int8-v1"] = ("onnx/model_int8.onnx", 118054593 + 17082730),
-            ["multilingual-e5-small@fp32-v1"] = ("onnx/model.onnx", 470268533 + 17082730)
+            ["multilingual-e5-small@int8-v1"] = new(E5Url, "onnx/model_int8.onnx", 118054593 + 17082730, "int8-v1.json"),
+            ["multilingual-e5-small@fp32-v1"] = new(E5Url, "onnx/model.onnx", 470268533 + 17082730, "fp32-v1.json"),
+            ["qwen3-embedding-0.6b@int8-v1"] = new(QwenUrl, "onnx/model_int8.onnx", 613527539 + 11423705, "qwen3-int8-v1.json", "QWEN-LICENSE")
         };
 
     public static Package Install(Models models, string key)
     {
-        if (!Catalog.TryGetValue(key, out (string Graph, long Bytes) entry))
+        if (!Catalog.TryGetValue(key, out Entry? entry))
         {
             throw new ArgumentException($"Catalog revisions: {string.Join(", ", Catalog.Keys)}.");
         }
-        string revision = ModelKey.Parse(key).Revision;
         return models.Stage(stage =>
         {
-            CopyResource(revision + ".json", Path.Combine(stage, "manifest.json"));
-            CopyResource("LICENSE", Path.Combine(stage, "LICENSE"));
+            CopyResource(entry.ManifestFile, Path.Combine(stage, "manifest.json"));
+            CopyResource(entry.License, Path.Combine(stage, "LICENSE"));
             var manifest = Manifest.Read(stage);
             using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-            Fetch(client, entry.Graph, Path.Combine(stage, manifest.Graph));
-            Fetch(client, "tokenizer.json", Path.Combine(stage, manifest.Tokenizer));
+            Fetch(client, entry.BaseUrl + entry.Graph, Path.Combine(stage, manifest.Graph));
+            Fetch(client, entry.BaseUrl + "tokenizer.json", Path.Combine(stage, manifest.Tokenizer));
         });
     }
 
@@ -41,10 +45,10 @@ internal static class Download
         resource.CopyTo(output);
     }
 
-    private static void Fetch(HttpClient client, string relative, string destination)
+    private static void Fetch(HttpClient client, string url, string destination)
     {
-        Console.Error.WriteLine($"Downloading {relative}…");
-        using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + relative);
+        Console.Error.WriteLine($"Downloading {url}…");
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
         using HttpResponseMessage response = client.Send(request, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
         using Stream input = response.Content.ReadAsStream();

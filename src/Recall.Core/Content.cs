@@ -14,6 +14,7 @@ public interface IExtractor
 
 public interface ITokenCounter
 {
+    string PassagePrefix => "passage: ";
     int Count(string text);
 }
 
@@ -22,13 +23,12 @@ public static class Chunker
     public const string Version = "v1-400-50";
     private const int Target = 400;
     private const int Overlap = 50;
-    private const string Prefix = "passage: ";
 
-    public static string Input(string? heading, string text) => Prefix + (heading is null ? "" : heading + "\n") + text;
+    public static string Input(string? heading, string text, ITokenCounter tokens) => tokens.PassagePrefix + (heading is null ? "" : heading + "\n") + text;
 
     public static string? BudgetHeading(string? heading, ITokenCounter tokens)
-        => heading != null && tokens.Count(Input(heading, "")) > 128
-            ? heading[..Fit(heading, 0, heading.Length, s => tokens.Count(Input(s, "")) <= 128)] : heading;
+        => heading != null && tokens.Count(Input(heading, "", tokens)) > 128
+            ? heading[..Fit(heading, 0, heading.Length, s => tokens.Count(Input(s, "", tokens)) <= 128)] : heading;
 
     public static IEnumerable<Passage> Split(Extracted content, ITokenCounter? tokens = null)
     {
@@ -66,7 +66,7 @@ public static class Chunker
                     break;
                 }
 
-                bool Fits(string s) => tokens.Count(Input(heading, s)) <= Target;
+                bool Fits(string s) => tokens.Count(Input(heading, s, tokens)) <= Target;
                 int end = Fit(text, start, section.End, Fits);
                 if (end <= start)
                 {

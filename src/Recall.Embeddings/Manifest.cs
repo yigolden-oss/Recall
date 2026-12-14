@@ -31,9 +31,15 @@ public sealed record Manifest(string Id, string Revision, string Adapter, string
     string TokenizerSha256, string[] Inputs, string Output, int TokenLimit, int Dimensions, string QueryPrefix,
     string PassagePrefix, string Pooling, string Normalization)
 {
-    // The sole supported tokenizer includes the XLM-R normalizer, BOS, EOS and pad IDs.
+    internal const string Qwen = "qwen3-embedding-0.6b";
+    internal const string QwenGraph = "6d0ea863f78b4a84afa3c7fcba1ec341572b5e28121aef77b7092b1dfdf679c7";
+    private const string QwenTokenizer = "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a";
+    private const string Instruction = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:";
+    private static readonly string[] QwenInputs = ["input_ids", "attention_mask", "position_ids",
+        .. Enumerable.Range(0, 28).SelectMany(i => new[] { $"past_key_values.{i}.key", $"past_key_values.{i}.value" })];
+
     private const string TokenizerDigest = "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39";
-    private const string AdapterVersion = "e5-cpu-v1";
+    private string AdapterVersion => Adapter == Qwen ? "qwen3-cpu-v1" : "e5-cpu-v1";
 
     [JsonIgnore]
     public string Key => $"{Id}@{Revision}";
@@ -66,6 +72,17 @@ public sealed record Manifest(string Id, string Revision, string Adapter, string
             m.Tokenizer == "manifest.json")
         {
             throw new InvalidDataException("Graph and tokenizer must be distinct local .onnx and .json filenames.");
+        }
+
+        if (m.Adapter == Qwen)
+        {
+            if (m.Dimensions != 1024 || m.TokenLimit != 512 || m.QueryPrefix != Instruction || m.PassagePrefix != "" ||
+                m.Normalization != "l2" || m.Pooling != "last_token" || m.Output != "last_hidden_state" ||
+                !m.Inputs.SequenceEqual(QwenInputs) || m.TokenizerSha256 != QwenTokenizer || m.GraphSha256 != QwenGraph)
+            {
+                throw new InvalidDataException("Incompatible Qwen3 manifest, tokenizer or graph digest.");
+            }
+            return m;
         }
 
         if (m.Adapter != "multilingual-e5-small" || m.Dimensions != 384 || m.TokenLimit != 512 ||

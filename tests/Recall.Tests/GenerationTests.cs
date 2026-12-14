@@ -14,11 +14,12 @@ public class GenerationTests
     private sealed class Stub(Profile profile) : IEncoder, IModels
     {
         public Profile Profile => profile;
+        public int Dimensions => 1024;
         public float MinimumSimilarity => 0.8f;
         public int Count(string text) => text.Length;
         public bool Interrupt { get; set; }
         public IEncoder Resolve(Profile selected) => selected == Profile ? this : throw new InvalidOperationException();
-        public float[] Query(string text) => [1f, .. new float[383]];
+        public float[] Query(string text) => [1f, .. new float[Dimensions - 1]];
 
         public float[][] Passages(Passage[] passages)
             => Interrupt ? throw new OperationCanceledException() : [.. passages.Select(x => Query(x.Text))];

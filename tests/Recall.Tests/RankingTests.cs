@@ -62,6 +62,7 @@ public class RankingTests
         public int Calls { get; set; }
         public Profile Profile { get; } = new("test@1", "test");
         public int Count(string text) => text.Length;
+        public int Dimensions => 384;
         public float MinimumSimilarity => 0.79f;
         public IEncoder Resolve(Profile profile) => this;
         public float[] Query(string text)

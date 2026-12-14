@@ -6,7 +6,7 @@ using Tokenizers.HuggingFace.Tokenizer;
 
 namespace Recall.Embeddings;
 
-public sealed class E5 : IEncoder, IDisposable
+public sealed class OnnxEncoder : IEncoder, IDisposable
 {
     private const string Int8 = "4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c";
     private const string Fp32 = "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff";
@@ -15,10 +15,19 @@ public sealed class E5 : IEncoder, IDisposable
     private readonly Tokenizer _tokenizer;
     private readonly InferenceSession _session;
     public Profile Profile { get; }
-    // See tests/benchmark/calibrate.py for the labeled calibration set.
-    public float MinimumSimilarity => _manifest.GraphSha256 == Fp32 ? 0.795f : 0.800f;
+    public int Dimensions => _manifest.Dimensions;
+    public string PassagePrefix => _manifest.PassagePrefix;
+    private bool IsQwen => _manifest.Adapter == Manifest.Qwen;
 
-    static E5()
+    // See tests/benchmark/calibrate.py for the labeled calibration set.
+    public float MinimumSimilarity => _manifest.GraphSha256 switch
+    {
+        Manifest.QwenGraph => 0.38f,
+        Fp32 => 0.795f,
+        _ => 0.800f
+    };
+
+    static OnnxEncoder()
     {
         // Device discovery runs before session logging settings take effect.
         var options = new EnvironmentCreationOptions
@@ -28,7 +37,7 @@ public sealed class E5 : IEncoder, IDisposable
         OrtEnv.CreateInstanceWithOptions(ref options).DisableTelemetryEvents();
     }
 
-    internal E5(string directory, Manifest manifest)
+    internal OnnxEncoder(string directory, Manifest manifest)
     {
         _manifest = manifest;
         Profile = _manifest.Profile;
@@ -41,16 +50,16 @@ public sealed class E5 : IEncoder, IDisposable
         _tokenizer = Tokenizer.FromFile(Manifest.FileIn(directory, _manifest.Tokenizer));
         try
         {
-            // The two verified catalog exports are self-contained. Let ORT read them
+            // The verified catalog exports are self-contained. Let ORT read them
             // directly to avoid retaining a second copy of the weights on the managed heap.
             // For other graphs omit the base path so they cannot resolve external tensors.
             string path = Manifest.FileIn(directory, _manifest.Graph);
-            _session = _manifest.GraphSha256 is Int8 or Fp32
+            _session = _manifest.GraphSha256 is Int8 or Fp32 or Manifest.QwenGraph
                 ? new InferenceSession(path, options)
                 : new InferenceSession(File.ReadAllBytes(path), options);
             if (!_session.InputNames.Order().SequenceEqual(_manifest.Inputs.Order()) ||
                 !_session.OutputMetadata.TryGetValue(_manifest.Output, out NodeMetadata? node) ||
-                node.ElementType != typeof(float) || node.Dimensions.Length != (_manifest.Pooling == "mean" ? 3 : 2) ||
+                node.ElementType != typeof(float) || node.Dimensions.Length != (_manifest.Pooling == "pooled" ? 2 : 3) ||
                 node.Dimensions[^1] != _manifest.Dimensions)
             {
                 throw new InvalidDataException("The ONNX graph does not match its declared inputs, pooling or dimensions.");
@@ -79,7 +88,12 @@ public sealed class E5 : IEncoder, IDisposable
     }
 
     public float[][] Passages(Passage[] passages)
-        => Run([.. passages.Select(p => Encode(Chunker.Input(Chunker.BudgetHeading(p.Heading, this), p.Text)))]);
+    {
+        long[] Tokens(Passage p) => Encode(Chunker.Input(Chunker.BudgetHeading(p.Heading, this), p.Text, this));
+        // Dynamic INT8 scales in Qwen depend on the other rows in a batch.
+        // Keep a passage's vector stable across incremental and full rebuilds.
+        return IsQwen ? [.. passages.Select(p => Run([Tokens(p)])[0])] : Run([.. passages.Select(Tokens)]);
+    }
 
     private float[][] Run(long[][] rows)
     {
@@ -97,7 +111,7 @@ public sealed class E5 : IEncoder, IDisposable
         int size = checked(rows.Length * width);
         long[] inputIds = new long[size];
         long[] attention = new long[size];
-        Array.Fill(inputIds, 1L);
+        Array.Fill(inputIds, IsQwen ? 151643L : 1L);
         for (int i = 0; i < rows.Length; i++)
         {
             rows[i].CopyTo(inputIds, i * width);
@@ -106,17 +120,37 @@ public sealed class E5 : IEncoder, IDisposable
         long[] shape = [rows.Length, width];
         using var ids = OrtValue.CreateTensorValueFromMemory(inputIds, shape);
         using var mask = OrtValue.CreateTensorValueFromMemory(attention, shape);
-        using var types = OrtValue.CreateTensorValueFromMemory(new long[size], shape);
-        Dictionary<string, OrtValue> inputs = new() { ["input_ids"] = ids, ["attention_mask"] = mask };
-        if (_manifest.Inputs.Length == 3)
+        long[] auxiliary = new long[size];
+        if (IsQwen)
         {
-            inputs["token_type_ids"] = types;
+            for (int i = 0; i < size; i++)
+            {
+                auxiliary[i] = i % width;
+            }
+        }
+        using var positionsOrTypes = OrtValue.CreateTensorValueFromMemory(auxiliary, shape);
+        // Each passage starts a fresh sequence. All layers share the same empty KV cache.
+        using var emptyCache = IsQwen
+            ? OrtValue.CreateTensorValueFromMemory(Array.Empty<float>(), [rows.Length, 8, 0, 128])
+            : null;
+        Dictionary<string, OrtValue> inputs = new() { ["input_ids"] = ids, ["attention_mask"] = mask };
+        if (emptyCache != null)
+        {
+            inputs["position_ids"] = positionsOrTypes;
+            foreach (string name in _manifest.Inputs.Skip(3))
+            {
+                inputs[name] = emptyCache;
+            }
+        }
+        else if (_manifest.Inputs.Length == 3)
+        {
+            inputs["token_type_ids"] = positionsOrTypes;
         }
 
         using var options = new RunOptions();
         using IDisposableReadOnlyCollection<OrtValue> outputs = _session.Run(options, inputs, [_manifest.Output]);
         ReadOnlySpan<float> data = outputs.Single().GetTensorDataAsSpan<float>();
-        int stride = _manifest.Pooling == "mean" ? width : 1;
+        int stride = _manifest.Pooling == "pooled" ? 1 : width;
         if (data.Length != rows.Length * stride * _manifest.Dimensions)
         {
             throw new InvalidDataException("Unexpected model output shape.");
@@ -125,10 +159,10 @@ public sealed class E5 : IEncoder, IDisposable
         float[][] result = new float[rows.Length][];
         for (int i = 0; i < rows.Length; i++)
         {
-            int count = _manifest.Pooling == "mean" ? rows[i].Length : 1;
+            int count = _manifest.Pooling == "pooled" ? 1 : rows[i].Length;
             float[] vector = result[i] = new float[_manifest.Dimensions];
             // Only sum positions where our right-padding attention mask is one.
-            for (int token = 0; token < count; token++)
+            for (int token = IsQwen ? count - 1 : 0; token < count; token++)
             {
                 ReadOnlySpan<float> slice = data.Slice((i * stride + token) * vector.Length, vector.Length);
                 for (int d = 0; d < vector.Length; d++)

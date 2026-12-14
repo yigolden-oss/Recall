@@ -111,7 +111,7 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null,
             foreach ((Replacement Owner, int Index, Passage Passage)[] batch in records.Chunk(BatchSize))
             {
                 float[][] vectors = encoder.Passages([.. batch.Select(x => x.Passage)]);
-                if (vectors.Length != batch.Length || vectors.Any(v => v.Length != 384 || v.Any(x => !float.IsFinite(x))))
+                if (vectors.Length != batch.Length || vectors.Any(v => v.Length != encoder.Dimensions || v.Any(x => !float.IsFinite(x))))
                 {
                     throw new InvalidDataException("Incomplete or invalid embedding batch.");
                 }

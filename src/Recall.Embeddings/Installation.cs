@@ -50,7 +50,7 @@ public sealed partial class Models
                     return other;
                 }
             }
-            using (var check = new E5(stage, manifest))
+            using (var check = new OnnxEncoder(stage, manifest))
             {
                 check.Query("Recall installation check");
                 check.Passages([new Passage(0, 4, null, null, 1, 1, "test")]);

@@ -138,7 +138,16 @@ If a write is interrupted, the next write retries pending indexing. A missing in
 
 ## Local embedding models
 
-With no model selected, keyword search works immediately. Install and activate a CPU model for semantic and hybrid retrieval. For an internet-connected installation, choose either `multilingual-e5-small@int8-v1` or `multilingual-e5-small@fp32-v1`.
+With no model selected, keyword search works immediately. Install and activate a CPU model for semantic and hybrid retrieval. The catalog offers `multilingual-e5-small@int8-v1` and `multilingual-e5-small@fp32-v1` (384 dimensions), plus `qwen3-embedding-0.6b@int8-v1` (1,024 dimensions, about 625 MB to download). Recall uses a 512-token budget for each model, including the query instruction. Qwen processes one passage at a time to keep embeddings consistent across rebuilds.
+
+To activate Qwen, run
+
+```sh
+recall model download qwen3-embedding-0.6b@int8-v1
+recall model use qwen3-embedding-0.6b@int8-v1
+```
+
+For a smaller download, use E5 INT8.
 
 ```sh
 recall model download multilingual-e5-small@int8-v1
@@ -233,7 +242,7 @@ python3 tests/integration/mcp.py
 python3 tests/integration/recovery.py
 ```
 
-See the [web design](docs/web-design.md), [implementation record](docs/web-implemention-record.md), [release validation](docs/release-validation.md) and example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
+See the [web design](docs/web-design.md), [implementation record](docs/web-implemention-record.md), [release validation](docs/release-validation.md) and example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the E5 tests. Include `qwen3-embedding-0.6b/int8-v1` under the same directory to run the Qwen inference test.
 
 To check the standard package, run `python3 scripts/verify.py` on Linux. This checks the archive checksum and runs the CLI, workspace and collection transfer, live MCP, web API, sync and crash-recovery suites against a temporary read-only installation. With both models available, use `python3 scripts/verify.py --full` to include upgrades and offline network monitoring with strace. Add `--benchmark` for the labeled retrieval workload. After building the optional model archive, use `--bundle` to check its license files, initial selection and hybrid search with the source disconnected.
 

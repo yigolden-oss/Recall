@@ -15,4 +15,8 @@ Recall is distributed under the MIT license in LICENSE. The release archive incl
   * SQLitePCLRaw by SourceGear, LLC
   * Tokenizers.HuggingFace by the Tokenizers.HuggingFace.DotNet contributors and Hugging Face tokenizers by Hugging Face
 
-Optional catalog models are ONNX exports of [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) from [Xenova at revision 761b726](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78). Each catalog package contains its MIT license. Additional model packages supplied by a distributor retain their own LICENSE files.
+The E5 catalog models are ONNX exports of [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) from [Xenova at revision 761b726](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78). Each E5 package contains its MIT license.
+
+[Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) uses the [ONNX Community INT8 export](https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX/tree/c25a394dd583836952667c12f008335071b3f43d). Its package includes the [Apache License 2.0](catalog/QWEN-LICENSE).
+
+Additional model packages supplied by a distributor retain their own LICENSE files.

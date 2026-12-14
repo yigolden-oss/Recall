@@ -19,7 +19,7 @@ internal static partial class Program
         var directory = new Argument<string>("directory");
         var install = new Command("install", "Validate and install a local model directory") { directory };
         install.SetAction(p => Install(p, models => models.Install(p.GetRequiredValue(directory))));
-        var download = new Command("download", "Download multilingual-e5-small@int8-v1 or multilingual-e5-small@fp32-v1") { key };
+        var download = new Command("download", "Download " + string.Join(", ", Download.Catalog.Keys)) { key };
         download.SetAction(p => Install(p, models => Download.Install(models, p.GetRequiredValue(key))));
         var remove = new Command("remove", "Remove an inactive user package") { key };
         remove.SetAction(p => Run(true, (store, models) =>

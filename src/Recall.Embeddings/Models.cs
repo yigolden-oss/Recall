@@ -17,7 +17,7 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
 {
     private readonly string _bundled = bundledRoot ?? Workspace.BundledModels;
     private readonly Dictionary<string, (long Size, DateTime Modified, string Hash)> _digests = [];
-    private E5? _current;
+    private OnnxEncoder? _current;
 
     private string Digest(string path)
     {
@@ -109,7 +109,7 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
         }
         if (state.Profile is { } profile && (key == null || profile.Key == key) && !list.Any(p => p.Active))
         {
-            list.Add(new(profile.Key, "missing", null, 384, profile.Fingerprint, false, "Restore the exact active package.",
+            list.Add(new(profile.Key, "missing", null, null, profile.Fingerprint, false, "Restore the exact active package.",
                 true, "unavailable", null));
         }
 
@@ -166,7 +166,7 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
 
         if (_current?.Profile != profile)
         {
-            var next = new E5(package.Directory, package.Manifest!);
+            var next = new OnnxEncoder(package.Directory, package.Manifest!);
             _current?.Dispose();
             _current = next;
         }
