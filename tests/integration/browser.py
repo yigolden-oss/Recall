@@ -1,4 +1,4 @@
-"""Optional browser checks. Run against a published host with Playwright Chromium."""
+"""Optional browser checks. Run against a published host with Playwright Chromium or Firefox."""
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,13 +12,16 @@ from web import Web
 class Browser(Web):
     @classmethod
     def setUpClass(cls):
+        cls.engine = os.environ.get("RECALL_TEST_BROWSER", "chromium")
+        if cls.engine not in ("chromium", "firefox"):
+            raise ValueError("Use chromium or firefox for RECALL_TEST_BROWSER")
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch()
+        cls.addClassCleanup(cls.playwright.stop)
+        cls.browser = getattr(cls.playwright, cls.engine).launch()
 
     @classmethod
     def tearDownClass(cls):
         cls.browser.close()
-        cls.playwright.stop()
 
     def setUp(self):
         super().setUp()
@@ -39,6 +42,8 @@ class Browser(Web):
             self.outbound.add(url.hostname)
             route.abort()
         else:
+            if route.request.headers.get("referer") not in (None, self.origin + "/"):
+                self.errors.append("Unexpected path or query in a referrer")
             if "authorization" in route.request.headers:
                 write = route.request.method in ("POST", "DELETE") and not url.path.endswith(("/search", "/sync/preview"))
                 if url.path != "/api/access" and not write:
@@ -123,7 +128,6 @@ class Browser(Web):
             expect(page.locator("html")).to_have_attribute("data-theme", "Dark")
             expect(self.open(False).locator(".picker summary")).to_contain_text("B")
 
-
     def test_search(self):
         self.cli("collection", "create", "Library")
         note = self.cwd / "note.md"
@@ -137,10 +141,11 @@ class Browser(Web):
             query = page.get_by_label("Query")
             query.fill("owls")
             query.press("Enter")
-            self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.origin)
-            page.get_by_text("Copy citation").click()
-            expect(page.locator(".toasts")).to_contain_text("Citation copied")
-            self.assertIn(hit["chunkId"], page.evaluate("navigator.clipboard.readText()"))
+            if self.engine == "chromium":
+                self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.origin)
+                page.get_by_text("Copy citation").click()
+                expect(page.locator(".toasts")).to_contain_text("Citation copied")
+                self.assertIn(hit["chunkId"], page.evaluate("navigator.clipboard.readText()"))
             page.get_by_text("View JSON").click()
             expect(page.locator(".result pre")).to_contain_text(hit["chunkId"])
             page.get_by_text("Show context").click()
@@ -168,7 +173,6 @@ class Browser(Web):
             self.cli("update", "Library", note)
             page.reload()
             expect(page.locator(".alert")).to_contain_text("passage is no longer available")
-
 
     def confirm(self, page, action, value=None):
         dialog = page.locator(".prompt-content")
@@ -230,7 +234,6 @@ class Browser(Web):
             expect(page.locator(".picker summary")).to_contain_text("Reports")
             expect(page.locator(".alert")).to_have_count(0)
 
-
     def test_reconnect(self):
         folder = self.cwd / "reference"
         folder.mkdir()
@@ -254,7 +257,6 @@ class Browser(Web):
             self.assertEqual(writes, ["POST"])
             page.locator(".tab-row").get_by_text("Documents").click()
             expect(page.locator(".record")).to_have_count(2)
-
 
     def test_sync(self):
         folder = self.cwd / "reference"
@@ -294,7 +296,6 @@ class Browser(Web):
             expect(page.get_by_text("No changes to apply.")).to_be_visible()
             doc, = self.data("list", "Library")
             self.assertEqual(doc["revision"], 2)
-
 
     def test_model_catalog(self):
         with self.serve():
@@ -336,7 +337,6 @@ class Browser(Web):
             query.press("Enter")
             page.get_by_text("Open document").click(timeout=30000)
             expect(page.locator("mark")).to_have_text(passage)
-
 
     def test_navigation_and_accessibility(self):
         self.cli("collection", "create", "Library")
@@ -380,9 +380,12 @@ class Browser(Web):
             self.assertEqual(old, page.locator(".records").evaluate("e=>e.scrollTop"))
 
             # 1280 x 800 display at 200% scale. Reflow across both sides of the desktop breakpoint.
-            session = self.context.new_cdp_session(page)
-            session.send("Emulation.setDeviceMetricsOverride", dict(width=640, height=400, deviceScaleFactor=2, mobile=False))
-            self.assertEqual(2, page.evaluate("devicePixelRatio"))
+            session = self.context.new_cdp_session(page) if self.engine == "chromium" else None
+            if session:
+                session.send("Emulation.setDeviceMetricsOverride", dict(width=640, height=400, deviceScaleFactor=2, mobile=False))
+                self.assertEqual(2, page.evaluate("devicePixelRatio"))
+            else:
+                page.set_viewport_size({"width": 640, "height": 400})
             self.assertEqual(0, page.evaluate("document.documentElement.scrollWidth - innerWidth"))
             page.locator(".compact-tabs summary").click()
             page.get_by_role("navigation").get_by_role("link", name="Search").click()
@@ -390,10 +393,11 @@ class Browser(Web):
             query.fill("sparrows")
             query.press("Enter")
             expect(page.locator(".result-info")).to_contain_text("10 passages")
-            tree = session.send("Accessibility.getFullAXTree")
-            self.assertTrue(any(n["role"]["value"] == "status" and
-                                any(p["name"] == "live" and p["value"]["value"] == "polite" for p in n.get("properties", ()))
-                                for n in tree["nodes"]))
+            if session:
+                tree = session.send("Accessibility.getFullAXTree")
+                self.assertTrue(any(n["role"]["value"] == "status" and
+                                    any(p["name"] == "live" and p["value"]["value"] == "polite" for p in n.get("properties", ()))
+                                    for n in tree["nodes"]))
             page.get_by_label("Limit", exact=True).fill("1000")
             query.press("Enter")
             expect(page.locator(".result-info")).to_contain_text("160 passages")
@@ -403,7 +407,8 @@ class Browser(Web):
             page.get_by_label("Results page").first.select_option("150")
             expect(page.locator(".result")).to_have_count(10)
             expect(page.locator(".rank").first).to_have_text("151")
-            session.send("Emulation.clearDeviceMetricsOverride")
+            if session:
+                session.send("Emulation.clearDeviceMetricsOverride")
             page.set_viewport_size({"width": 959, "height": 700})
             page.locator(".result .inline-link").first.click()
             expect(page.locator(".catalogue")).not_to_be_visible()
@@ -463,6 +468,81 @@ class Browser(Web):
         with self.serve():
             self.open(False).close()
             self.open().close()
+
+    def test_profile(self):
+        with self.serve():
+            scope, result = self.profile()
+            page = self.open(False, self.origin + scope + "/search")
+            query = page.get_by_label("Query")
+            expect(query).to_be_visible()
+            # Count encoded response bodies separately from HTTP headers and user data.
+            entry, assets = page.evaluate("""() => [
+                performance.getEntriesByType('navigation')[0].encodedBodySize,
+                performance.getEntriesByType('resource')
+                    .filter(r => !new URL(r.name).pathname.startsWith('/api/'))
+                    .reduce((total, r) => total + r.encodedBodySize, 0)]""")
+            self.assertGreater(entry, 0)
+            self.assertGreater(assets, 0)
+            print(f"{self.browser.version} {result['mode']} profile, {entry} entry + {assets} asset bytes", flush=True)
+            query.fill("sessions")
+            query.press("Enter")
+            expect(page.locator(".result-info .badge")).to_have_text(result["mode"].title())
+            page.get_by_text("Open document").first.click()
+            expect(page.locator("mark")).to_have_text(result["results"][0]["content"])
+            page.reload()
+            expect(page.locator("mark")).to_have_text(result["results"][0]["content"])
+
+    def test_last_page(self):
+        self.cli("collection", "create", "Guides")
+        folder = self.cwd / "source"
+        folder.mkdir()
+        for i in range(51):
+            (folder / f"{i:02}.txt").write_text(f"Guide {i}")
+        self.cli("add", "Guides", folder)
+        with self.serve():
+            page = self.open()
+            page.get_by_label("Next page").click()
+            expect(page.locator(".prose")).to_have_text("Guide 50")
+            page.get_by_role("button", name="Remove document", exact=True).click()
+            self.confirm(page, "Remove document")
+            expect(page.locator(".prose")).to_have_text("Guide 49")
+            expect(page.locator(".record[aria-current]")).to_be_in_viewport()
+            self.assertTrue((folder / "50.txt").exists())
+            page.locator(".tab-row").get_by_text("Collection", exact=True).click()
+            page.get_by_text("Remove", exact=True).click()
+            self.confirm(page, "Remove collection", "Guides")
+            expect(page.get_by_text("Create your first collection")).to_be_visible()
+            self.assertFalse(self.data("collection", "list"))
+
+    def test_slow_search(self):
+        old = self.data("collection", "create", "A")["id"]
+        self.cli("collection", "create", "B")
+        path = self.cwd / "one.txt"
+        for collection in ("A", "B"):
+            path.write_text(f"Winter in collection {collection}")
+            self.cli("add", collection, path)
+        with self.serve():
+            page = self.open()
+            held = []
+            page.route(f"**/api/collections/{old}/search", lambda route: held.append(route))
+            page.locator(".tab-row").get_by_text("Search").click()
+            page.get_by_label("Query").fill("winter")
+            with page.expect_request(f"**/api/collections/{old}/search"):
+                page.get_by_label("Query").press("Enter")
+            expect(page.get_by_text("Searching stored passages…")).to_be_visible()
+            page.locator(".picker summary").click()
+            page.locator(".choices a").last.click()
+            expect(page.locator(".prose")).to_have_text("Winter in collection B")
+            page.locator(".tab-row").get_by_text("Search").click()
+            expect(page.get_by_label("Query")).to_have_value("")
+            page.get_by_label("Query").fill("winter")
+            page.get_by_label("Query").press("Enter")
+            expect(page.locator(".excerpt")).to_have_text("Winter in collection B")
+            with page.expect_response(f"**/api/collections/{old}/search"):
+                held[0].continue_()
+            page.locator(".tab-row").get_by_text("Documents").click()
+            page.locator(".tab-row").get_by_text("Search").click()
+            expect(page.locator(".excerpt")).to_have_text("Winter in collection B")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+@inherits CollectionPage
 @using System.Text.Json
 <div class="page-head">
     <h1 tabindex="-1">Collection</h1>
@@ -103,7 +104,6 @@
 </div>
 
 @code {
-    CollectionView Current => State.Current!;
     bool all;
     readonly HashSet<string> others = [];
 

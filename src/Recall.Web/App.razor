@@ -3,7 +3,7 @@
 @inject NavigationManager Navigation
 @inject INavigationInterception Interception
 
-<PageTitle>Recall@(State.Current == null || State.Page == "models" ? "" : " · " + State.Current.Name)</PageTitle>
+<PageTitle>@Title</PageTitle>
 
 <FluentDesignTheme Mode="@State.Theme" CustomColor="#00786e" />
 <CascadingValue Value="State">
@@ -29,16 +29,16 @@
             @switch (State.Page)
             {
                 case "search":
-                    <Search />
+                    <Search Current="State.Current" />
                     break;
                 case "sync":
-                    <FolderSync />
+                    <FolderSync Current="State.Current" />
                     break;
                 case "info":
-                    <CollectionInfo />
+                    <CollectionInfo Current="State.Current" />
                     break;
                 default:
-                    <Documents DocumentId="@State.DocumentId" Anchor="@State.Anchor" />
+                    <Documents Current="State.Current" DocumentId="@State.DocumentId" Anchor="@State.Anchor" />
                     break;
             }
         </section>
@@ -47,6 +47,20 @@
 </CascadingValue>
 
 @code {
+    string Title => State.Page switch
+    {
+        "models" => "Models · Recall",
+        _ when State.Current == null => "Recall",
+        _ => $"{PageName} · {State.Current.Name} · Recall"
+    };
+    string PageName => State.Page switch
+    {
+        "info" => "Collection",
+        "sync" => "Sync",
+        "search" => "Search",
+        _ => "Documents"
+    };
+
     protected override async Task OnInitializedAsync()
     {
         State.Changed += Update;

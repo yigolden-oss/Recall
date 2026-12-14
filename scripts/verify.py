@@ -42,7 +42,7 @@ def installed(name):
                     p.chmod(0o755)
 
 
-def verify_bundle():
+def verify_bundle(browser):
     with installed("recall-linux-x64-models.tar.gz") as install:
         work = install.parent
         env = dict(os.environ, RECALL_HOME=str(work / "user"))
@@ -78,6 +78,13 @@ def verify_bundle():
         if reply["mode"] != "hybrid" or not reply["results"] or reply["results"][0]["content"] != text:
             raise SystemExit(f"Unexpected offline hybrid response {reply}")
         print("Verified bundled model selection and offline hybrid search.", flush=True)
+        env["RECALL_BIN"] = str(install / "recall")
+        suite = ROOT / "tests/integration"
+        subprocess.run([sys.executable, suite / "web.py", "-v", "Hosting.test_site", "Reads.test_profile"],
+                       env=env, cwd=work, check=True)
+        if browser:
+            subprocess.run([sys.executable, suite / "browser.py", "-v", "Browser.test_profile"],
+                           env=env, cwd=work, check=True)
 
 
 def main():
@@ -85,13 +92,13 @@ def main():
     parser.add_argument("--full", action="store_true", help="Include real model, upgrade and strace checks")
     parser.add_argument("--benchmark", action="store_true", help="Benchmark all three profiles after the full checks")
     parser.add_argument("--bundle", action="store_true", help="Also verify the optional archive containing local models")
-    parser.add_argument("--browser", action="store_true", help="Run Chromium via the Python Playwright package")
+    parser.add_argument("--browser", action="store_true", help="Run Playwright using Chromium by default, or Firefox with RECALL_TEST_BROWSER=firefox")
     args = parser.parse_args()
     full = args.full or args.benchmark
     if full and not os.environ.get("RECALL_TEST_MODELS"):
         parser.error("set RECALL_TEST_MODELS to the parent of multilingual-e5-small containing both catalog revisions")
     if args.bundle:
-        verify_bundle()
+        verify_bundle(args.browser)
     with installed("recall-linux-x64.tar.gz") as install:
         env = dict(os.environ, RECALL_BIN=str(install / "recall"))
         if full:

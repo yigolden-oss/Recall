@@ -103,6 +103,9 @@
             const el = document.querySelector('[data-scroll="' + key + '"]');
             if (el) el.scrollTop = 0;
         },
+        revealSelection() {
+            document.querySelector(".record[aria-current]")?.scrollIntoView({ block: "nearest" });
+        },
         restore(key) {
             const el = document.querySelector('[data-scroll="' + key + '"]');
             if (el) el.scrollTop = positions.get(key) ?? 0;

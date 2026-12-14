@@ -1,3 +1,4 @@
+@inherits CollectionPage
 @implements IDisposable
 
 <div class="page-head sync-head">
@@ -136,7 +137,7 @@ else
     readonly HashSet<string> expanded = [];
     bool loading, prune, disposed;
     string? error;
-    bool Folders => State.Current!.Sources.Any(s => s.Folder);
+    bool Folders => Current.Sources.Any(s => s.Folder);
     bool HasChanges => plan is { Totals: var c } && c.Added + c.Updated + c.Removed > 0;
 
     protected override Task OnInitializedAsync() => Folders ? Preview() : Task.CompletedTask;
@@ -155,7 +156,7 @@ else
         expanded.Clear();
         try
         {
-            var response = await Api.Post($"{State.Scope}/sync/preview", new PreviewRequest(prune), Json.PreviewRequest, Json.SyncReview);
+            var response = await Api.Post($"{Scope}/sync/preview", new PreviewRequest(prune), Json.PreviewRequest, Json.SyncReview);
             if (!disposed) plan = response;
         }
         catch (RequestFailed ex)
@@ -180,11 +181,11 @@ else
     Task Apply()
     {
         SyncReview review = plan!;
-        string endpoint = State.Scope + "/sync";
+        string endpoint = Scope + "/sync";
         string[] removed = [.. review.Sources.SelectMany(s => s.Paths).Where(p => p.Action == "removed").Select(p => p.Path)];
         string changes = $"{review.Totals.Added} added · {review.Totals.Updated} updated";
         return State.AskAsync(new(removed.Length == 0 ? "Apply sync?" : $"Remove {Count(removed.Length, "stored document")}?",
-            removed.Length == 0 ? $"Apply these changes to {State.Current!.Name}? {changes}." :
+            removed.Length == 0 ? $"Apply these changes to {Current.Name}? {changes}." :
                 $"Also apply the other changes ({changes}). These paths will no longer be searchable. Source files stay untouched.",
             removed.Length == 0 ? "Apply sync" : "Apply and remove", async _ =>
             {

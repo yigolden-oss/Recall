@@ -80,6 +80,12 @@ internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
         using var request = new HttpRequestMessage(method ?? HttpMethod.Get, "api/" + path) { Content = content };
         request.SetBrowserRequestMode(BrowserRequestMode.SameOrigin);
         request.SetBrowserRequestOption("redirect", "error");
+        // Firefox sends Origin: null for same-origin POSTs under the entry page's
+        // no-referrer policy. Send just the origin on writes and read-only POSTs.
+        if (request.Method != HttpMethod.Get)
+        {
+            request.SetBrowserRequestOption("referrerPolicy", "origin");
+        }
         if (bearer is { Length: 43 } && bearer.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);

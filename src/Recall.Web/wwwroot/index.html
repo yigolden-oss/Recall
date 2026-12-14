@@ -13,7 +13,14 @@
     <link rel="stylesheet" href="css/app.css" />
 </head>
 <body>
-    <div id="app"><div class="loading" role="status">Opening Recall…</div></div>
+    <div id="app">
+        <div class="startup" role="status">
+            <img alt="" width="48" height="48" src="/recall.svg" />
+            <strong>Opening Recall…</strong>
+            <div class="startup-progress"></div>
+            <noscript>Enable JavaScript and WebAssembly in your browser to open this workspace.</noscript>
+        </div>
+    </div>
     <div id="blazor-error-ui" role="alert">Recall could not continue. <a href="/">Reload workspace</a></div>
     <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
 </body>

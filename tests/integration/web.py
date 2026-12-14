@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import shutil
+import sqlite3
 import socket
 import subprocess
 import time
@@ -86,6 +87,41 @@ class Web(Cli):
                 return data
             time.sleep(.03)
         self.fail("Operation did not finish")
+
+    def profile(self):
+        """Exercise a fresh installation with or without a bundled default model."""
+        catalog = self.api("/models")
+        packages = catalog["packages"]
+        self.assertTrue(all(m["source"] == "bundled" and m["compatible"] for m in packages))
+        default = BIN.parent / "models" / "default.json"
+        selected = [m["key"] for m in packages if m["active"]]
+        if default.exists():
+            expected = json.loads(default.read_text())
+            self.assertEqual([expected["id"] + "@" + expected["revision"]], selected)
+        elif packages:
+            self.assertFalse(selected)
+            self.write("/models/" + packages[0]["key"] + "/use")
+
+        c = "/collections/" + self.write("/collections", {"name": "guide"})["collectionId"]
+        folder = self.cwd / "guide"
+        folder.mkdir()
+        (folder / "session.md").write_text("# Sessions\nSessions expire after 30 minutes of inactivity.")
+        (folder / "guide.txt").write_text("Birds live in the forest.")
+        self.assertEqual(2, self.write(c + "/sources", {"path": str(folder)})["changes"]["added"])
+        folder.rename(self.cwd / "disconnected")
+        query = "sessions"
+        web = self.api(c + "/search", "POST", {"query": query})
+        self.assertEqual("hybrid" if packages else "keyword", web["mode"])
+        self.assertEqual(self.data("search", "guide", query), web)
+        with_server = Server(self, "--collection", "guide")
+        self.assertEqual(with_server.call("search", query=query), web)
+        with_server.close()
+        hit = web["results"][0]
+        self.assertIn("30 minutes", hit["content"])
+        offset, length = hit["start"], hit["end"] - hit["start"]
+        part = self.api(c + "/documents/" + hit["documentId"] + f"?offset={offset}&length={length}")
+        self.assertEqual(hit["content"], part["content"])
+        return c, web
 
     def snapshot(self):
         return {p.relative_to(self.home): (p.stat().st_mtime_ns, p.stat().st_size)
@@ -284,15 +320,32 @@ class Hosting(Web):
                 self.assertEqual(page, self.request(path)[1])
             for path in ("/api/missing", "/missing", "/_framework/absent.js", "/../recall", "/management.token"):
                 self.request(path, status=404)
-            headers, _ = self.request("/_framework/blazor.webassembly.js", headers={"Accept-Encoding": "br"})
+            headers, _ = self.request("/_framework/blazor.webassembly.js", headers={"Accept-Encoding": "gzip, deflate, br"})
             self.assertEqual("br", headers["Content-Encoding"])
             self.assertEqual("text/javascript", headers["Content-Type"])
             self.assertNotIn("immutable", headers["Cache-Control"])
+            wasm = next((BIN.parent / "web" / "_framework").glob("Recall.Web.??????????.wasm"))
+            resource = "/_framework/" + wasm.name
+            headers, compressed = self.request(resource, headers={"Accept-Encoding": "br;q=0.2, GZip"})
+            self.assertEqual("gzip", headers["Content-Encoding"])
+            self.assertEqual("application/wasm", headers["Content-Type"])
+            self.assertIn("immutable", headers["Cache-Control"])
+            self.assertLess(len(compressed), wasm.stat().st_size)
+            headers, content = self.request(resource, headers={"Accept-Encoding": "br;q=0,gzip;q=0"})
+            self.assertIsNone(headers["Content-Encoding"])
+            self.assertEqual(wasm.stat().st_size, len(content))
 
 
 class Reads(Web):
+    def test_profile(self):
+        # Exercise the native host with neither the SDK nor an installed runtime on the launch path.
+        if not (BIN.parent / "recall.dll").exists():
+            self.env = {"PATH": str(BIN.parent), "HOME": str(self.cwd), "RECALL_HOME": str(self.home),
+                        "DOTNET_ROOT": str(self.cwd / "no-dotnet"), "LANG": "C.UTF-8"}
+        with self.serve():
+            self.profile()
+
     def test_read_only(self):
-        import sqlite3
         folder = self.cwd / "library"
         folder.mkdir()
         (folder / "one.md").write_text("Swallow migration")
@@ -502,6 +555,17 @@ class ModelRoutes(Web):
             (self.cwd / "absent").rename(active)
             self.write("/models/install", {"path": str(models / "fp32-v1")})
             self.assertTrue(self.api(url)[0]["active"])
+            # Fail publication after inference and staging. A reader must keep using the previous generation.
+            with sqlite3.connect(self.home / "recall.db") as db:
+                db.execute("CREATE TRIGGER fail_switch BEFORE UPDATE OF model ON state BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
+            db.close()
+            failed = self.write("/models/" + FP32 + "/use", success=False)
+            self.assertIn("error", failed)
+            self.assertEqual(INT8, self.api("/collections")["activeModel"])
+            self.assertEqual(result, self.api(c + "/search", "POST", {"query": q, "mode": "semantic"}))
+            with sqlite3.connect(self.home / "recall.db") as db:
+                db.execute("DROP TRIGGER fail_switch")
+            db.close()
             self.write("/models/" + FP32 + "/use")
             self.write(url, method="DELETE")
             self.assertEqual(FP32, self.api("/collections")["activeModel"])

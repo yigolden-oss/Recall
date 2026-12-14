@@ -99,15 +99,18 @@ internal sealed class Site
                 ? "public, max-age=31536000, immutable" : "no-cache";
         }
         response.Headers.Vary = "Accept-Encoding";
-        foreach (StringWithQualityHeaderValue? encoding in request.GetTypedHeaders().AcceptEncoding.OrderByDescending(e => e.Quality ?? 1))
+        foreach (StringWithQualityHeaderValue encoding in request.GetTypedHeaders().AcceptEncoding
+                     .OrderByDescending(e => e.Quality ?? 1)
+                     .ThenByDescending(e => e.Value.Equals("br", StringComparison.OrdinalIgnoreCase)))
         {
-            if (encoding.Quality == 0 || encoding.Value.Value is not ("br" or "gzip"))
+            string? algorithm = encoding.Value.Value?.ToLowerInvariant();
+            if (encoding.Quality == 0 || algorithm is not ("br" or "gzip"))
             {
                 continue;
             }
-            if (_files.TryGetValue(path + (encoding.Value.Value == "br" ? ".br" : ".gz"), out string? compressed))
+            if (_files.TryGetValue(path + (algorithm == "br" ? ".br" : ".gz"), out string? compressed))
             {
-                response.Headers.ContentEncoding = encoding.Value.Value;
+                response.Headers.ContentEncoding = algorithm;
                 file = compressed;
                 break;
             }

@@ -1,7 +1,8 @@
+@inherits CollectionPage
 @implements IDisposable
 
 <div class="page-head @(DocumentId == null ? "" : "mobile-hide")">
-    <h1 tabindex="-1">Documents <span class="count">@State.Current!.Documents</span></h1>
+    <h1 tabindex="-1">Documents <span class="count">@Current.Documents</span></h1>
     <div class="actions doc-actions">
         <div class="actions wide-actions">
             <FluentButton Appearance="Appearance.Stealth" Title="Refresh from storage" aria-label="Refresh from storage" OnClick="Refresh">
@@ -12,7 +13,7 @@
                 <a class="button secondary" href="@State.Link("sync")"><Glyph Value="@(new I.ArrowSync())" Size="18px" />Preview sync</a>
             }
         </div>
-        @if (Api.CanManage && State.Current.Documents > 0)
+        @if (Api.CanManage && Current.Documents > 0)
         {
             <AddMenu />
         }
@@ -28,7 +29,7 @@
         </details>
     </div>
 </div>
-@if (State.Current.Documents == 0 && DocumentId == null)
+@if (Current.Documents == 0 && DocumentId == null)
 {
     <div class="empty panel">
         <img src="/library.svg" alt="" width="210" height="140" />
@@ -109,15 +110,23 @@ else
     DocumentState Memory => State.Documents;
     DocumentList? page;
     string? error;
-    bool loading, restore;
+    bool loading, restore, reveal;
     int request, refresh;
     string? Selected => DocumentId ?? Memory.Selected;
-    bool HasFolders => State.Current!.Sources.Any(s => s.Folder);
+    bool HasFolders => Current.Sources.Any(s => s.Folder);
 
     protected override async Task OnInitializedAsync()
     {
         await Load();
         restore = true;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (DocumentId != null && page?.Documents.Any(d => d.DocumentId == DocumentId) == true)
+        {
+            Select(DocumentId);
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool first)
@@ -126,6 +135,11 @@ else
         {
             restore = false;
             await JS.InvokeVoidAsync("recall.restore", "documents");
+        }
+        if (reveal)
+        {
+            reveal = false;
+            await JS.InvokeVoidAsync("recall.revealSelection");
         }
     }
 
@@ -165,10 +179,10 @@ else
         await Move(0);
     }
 
-    async Task Move(int offset)
+    async Task Move(int offset, int position = 0)
     {
         Memory.Offset = Math.Max(0, offset);
-        Memory.Position = 0;
+        Memory.Position = position;
         Memory.Selected = null;
         if (DocumentId != null)
         {
@@ -186,12 +200,15 @@ else
         error = null;
         try
         {
-            var result = await Api.Get($"{State.Scope}/documents?offset={Memory.Offset}&filter={Uri.EscapeDataString(Memory.Filter)}", Json.DocumentList);
+            var result = await Api.Get($"{Scope}/documents?offset={Memory.Offset}&filter={Uri.EscapeDataString(Memory.Filter)}", Json.DocumentList);
             if (current != request) return;
             page = result;
             if (Memory.Offset > 0 && page.Documents.Length == 0)
             {
-                await Move((page.Total - 1) / 50 * 50);
+                // If the last page disappeared, keep its nearest surviving neighbor in view.
+                int last = Math.Max(0, page.Total - 1);
+                await Move(last / 50 * 50, last % 50);
+                reveal = true;
                 return;
             }
             if (!page.Documents.Any(d => d.DocumentId == Memory.Selected))
