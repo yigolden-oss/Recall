@@ -1,5 +1,7 @@
 using System.CommandLine;
 using Recall.Embeddings;
+using Recall.Core;
+using Recall.Search;
 
 namespace Recall;
 
@@ -19,12 +21,23 @@ internal static partial class Program
         var download = new Command("download", "Download multilingual-e5-small@int8-v1 or multilingual-e5-small@fp32-v1") { key };
         download.SetAction(p => Install(p, models => Download.Install(models, p.GetRequiredValue(key))));
         var remove = new Command("remove", "Remove an inactive user package") { key };
-        remove.SetAction(p => Run(true, store =>
+        remove.SetAction(p => Run(true, (store, models) =>
         {
-            using var models = new Models(store.Home);
             models.Remove(p.GetRequiredValue(key), store.State().Profile);
             return 0;
         }));
+        var use = new Command("use", "Rebuild all collections offline and activate a model") { key };
+        use.SetAction(p => Run(true, (store, models) =>
+        {
+            var package = models.Find(p.GetRequiredValue(key));
+            new Indexing(store, new Corpus(store.Home), models).Rebuild(package.Profile);
+            if (p.GetValue(Json))
+                WriteJson(models.List(store.State(), package.Key));
+            else
+                Console.WriteLine($"Active: {package.Key} ({package.Profile.Fingerprint})");
+            return 0;
+        }));
+        group.Add(use);
         group.Add(install);
         group.Add(download);
         group.Add(remove);
@@ -33,9 +46,8 @@ internal static partial class Program
         return group;
     }
 
-    private static int Install(ParseResult p, Func<Models, Package> action) => Run(true, store =>
+    private static int Install(ParseResult p, Func<Models, Package> action) => Run(true, (store, models) =>
     {
-        using var models = new Models(store.Home);
         var package = action(models);
         if (p.GetValue(Json))
             WriteJson(models.List(store.State(), package.Key));
@@ -44,9 +56,8 @@ internal static partial class Program
         return 0;
     });
 
-    private static int ShowModels(ParseResult p, string? key) => Run(false, store =>
+    private static int ShowModels(ParseResult p, string? key) => Run(false, (store, models) =>
     {
-        using var models = new Models(store.Home);
         var items = models.List(store.State(), key);
         if (p.GetValue(Json))
             WriteJson(items);

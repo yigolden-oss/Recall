@@ -46,13 +46,15 @@ public sealed partial class Store
             ("$c", d.CollectionId), ("$id", d.DocumentId), ("$rev", d.Revision));
     });
 
-    private void ReplaceChunks(Document d, Chunk[] chunks)
+    private void ReplaceChunks(Document d, Chunk[] chunks, bool staging = false)
     {
-        Execute("DELETE FROM chunks WHERE document=$id", ("$id", d.DocumentId));
+        string table = staging ? "staged_chunks" : "chunks";
+        if (!staging)
+            Execute("DELETE FROM chunks WHERE document=$id", ("$id", d.DocumentId));
         foreach (var chunk in chunks)
         {
             var p = chunk.Passage;
-            Execute("INSERT INTO chunks VALUES($id,$d,$r,$i,$h,$start,$end,$page,$first,$last,$text)",
+            Execute($"INSERT INTO {table} VALUES($id,$d,$r,$i,$h,$start,$end,$page,$first,$last,$text)",
                 ("$id", chunk.Id), ("$d", d.DocumentId), ("$r", d.Revision), ("$i", chunk.Ordinal), ("$h", p.Heading),
                 ("$start", p.Start), ("$end", p.End), ("$page", p.Page), ("$first", p.FirstLine), ("$last", p.LastLine), ("$text", p.Text));
         }

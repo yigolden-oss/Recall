@@ -6,16 +6,19 @@ namespace Recall;
 
 internal static partial class Program
 {
+    private static Ingestion Ingest(IStore store, IModels models) =>
+        new(store, new Extractor(), store.State().Profile is { } active ? models.Resolve(active) : null);
+
     private static void AddDocuments(RootCommand root)
     {
         var name = new Argument<string>("collection");
         var path = new Argument<string>("path");
         var id = new Argument<string>("document-id");
         var add = new Command("add", "Import a file or register and recursively import a folder") { name, path };
-        add.SetAction(p => Run(true, store => Report(p, new Ingestion(store, new Extractor())
+        add.SetAction(p => Run(true, (store, models) => Report(p, Ingest(store, models)
             .Add(store.Require(p.GetRequiredValue(name)), p.GetRequiredValue(path)))));
         var update = new Command("update", "Refresh a tracked file by path") { name, path };
-        update.SetAction(p => Run(true, store => Report(p, new Ingestion(store, new Extractor())
+        update.SetAction(p => Run(true, (store, models) => Report(p, Ingest(store, models)
             .Update(store.Require(p.GetRequiredValue(name)), p.GetRequiredValue(path)))));
         var remove = new Command("remove", "Remove a document from storage") { name, id };
         remove.SetAction(p => Run(true, store =>
@@ -37,7 +40,7 @@ internal static partial class Program
         var dryRun = new Option<bool>("--dry-run") { Description = "Preview changes without writing or recovering pending work" };
         var prune = new Option<bool>("--prune") { Description = "Remove missing files from fully scanned sources" };
         var sync = new Command("sync", "Synchronize registered folders") { name, dryRun, prune };
-        sync.SetAction(p => Run(!p.GetValue(dryRun), store => Report(p, new Ingestion(store, new Extractor())
+        sync.SetAction(p => Run(!p.GetValue(dryRun), (store, models) => Report(p, Ingest(store, models)
             .Sync(store.Require(p.GetRequiredValue(name)), p.GetValue(dryRun), p.GetValue(prune))), dryRun: p.GetValue(dryRun)));
         root.Add(sync);
         root.Add(add);

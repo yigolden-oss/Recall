@@ -53,8 +53,44 @@ public sealed partial class Store
         Execute("DELETE FROM pending WHERE sequence<=$sequence", ("$sequence", sequence));
     });
 
-    public void Publish(string generation) => Transaction(() =>
+    public Stored Load(string documentId) =>
+        One("SELECT " + Columns + ",d.text,d.locations" + FromDocuments + " WHERE d.id=$id", r =>
+            new Stored(ReadDocument(r), new Extracted(r.GetString(9),
+                JsonSerializer.Deserialize(r.GetString(10), StorageJson.Default.SectionArray)!)), ("$id", documentId));
+
+    // Connection-private tables disappear on rollback, crash or close. The active
+    // tables stay readable throughout tokenization and inference.
+    public void BeginStage() => Execute("""
+        DROP TABLE IF EXISTS temp.staged_chunks;
+        DROP TABLE IF EXISTS temp.staged_versions;
+        CREATE TEMP TABLE staged_chunks AS SELECT * FROM chunks WHERE 0;
+        CREATE INDEX temp.staged_doc ON staged_chunks(document,ordinal);
+        CREATE TEMP TABLE staged_versions(id TEXT PRIMARY KEY, processing TEXT NOT NULL);
+        """);
+
+    public void Stage(Document document, Chunk[] chunks)
     {
+        Execute("INSERT INTO staged_versions VALUES($id,$processing)", ("$id", document.DocumentId), ("$processing", document.Processing));
+        ReplaceChunks(document, chunks, staging: true);
+    }
+
+    public Record[] StagedRecords(string documentId) =>
+        Query(SelectRecords.Replace("JOIN chunks", "JOIN staged_chunks") + "d.id=$id ORDER BY k.ordinal",
+            ReadRecord, ("$id", documentId)).ToArray();
+
+    public int StagedCount() => One("SELECT count(*) FROM staged_chunks", r => r.GetInt32(0));
+
+    public void Publish(string generation, Profile? activate = null) => Transaction(() =>
+    {
+        if (activate != null)
+        {
+            Execute("""
+                DELETE FROM chunks;
+                INSERT INTO chunks SELECT * FROM staged_chunks;
+                UPDATE documents SET processing=(SELECT processing FROM staged_versions WHERE id=documents.id);
+                UPDATE state SET model=$model,fingerprint=$fingerprint,warning=NULL;
+                """, ("$model", activate.Key), ("$fingerprint", activate.Fingerprint));
+        }
         Execute("UPDATE state SET generation=$generation,sequence=coalesce((SELECT max(sequence) FROM pending),sequence)", ("$generation", generation));
         Execute("DELETE FROM pending");
     });

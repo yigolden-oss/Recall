@@ -36,6 +36,9 @@ public sealed class Changes
 
 public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter? tokens = null)
 {
+    public static string Processing(string extraction, ITokenCounter? counter) =>
+        $"{extraction}:{Chunker.Version}:{(counter is null ? "estimate" : "e5")}";
+
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
@@ -146,7 +149,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         {
             byte[] bytes = File.ReadAllBytes(file);
             string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            string processing = $"{extractor.Version}:{Chunker.Version}:{(tokens is null ? "estimate" : "e5")}";
+            string processing = Processing(extractor.Version, tokens);
             if (old?.Hash == hash && old.Processing == processing)
             {
                 result.Unchanged++;

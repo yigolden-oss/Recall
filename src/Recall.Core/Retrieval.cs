@@ -26,42 +26,6 @@ public interface IIndex
     void RetireExcept(string generation);
 }
 
-public sealed class Indexing(IStore store, IIndex index)
-{
-    public void Drain()
-    {
-        var state = store.State();
-        if (state.Pending == 0)
-            return;
-        if (!index.Exists(state.Generation))
-        {
-            Rebuild();
-            return;
-        }
-        var pending = store.Pending();
-        // Earlier operations for the same ID are superseded by its current SQLite revision.
-        var changes = pending.DistinctByLast().Select(op => new Replacement(op.DocumentId, op.Delete ? [] : store.Records(op.DocumentId)));
-        index.Commit(state.Generation, changes, false, store.ChunkCount());
-        store.Acknowledge(pending[^1].Sequence);
-    }
-
-    public void Rebuild()
-    {
-        string generation = Id.New("generation");
-        var changes = store.Documents(store.Collections().Select(c => c.Id).ToArray())
-            .Select(d => new Replacement(d.DocumentId, store.Records(d.DocumentId)));
-        index.Commit(generation, changes, true, store.ChunkCount());
-        store.Publish(generation);
-        index.RetireExcept(generation);
-    }
-}
-
-internal static class OperationExtensions
-{
-    public static IEnumerable<Operation> DistinctByLast(this Operation[] pending) =>
-        pending.Reverse().DistinctBy(op => op.DocumentId).Reverse();
-}
-
 public sealed class Retrieval(IStore store, IIndex index)
 {
     public SearchResult Search(string[] scope, string query, string? mode = null, int limit = 10)

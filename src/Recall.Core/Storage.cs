@@ -24,7 +24,12 @@ public interface IStore
     DocumentRange? Range(string[] scope, string id, int offset, int length);
     Citation[] Neighbors(string[] scope, string id, int count);
     void Acknowledge(long sequence);
-    void Publish(string generation);
+    Stored Load(string documentId);
+    void BeginStage();
+    void Stage(Document document, Chunk[] chunks);
+    Record[] StagedRecords(string documentId);
+    int StagedCount();
+    void Publish(string generation, Profile? activate = null);
     void Register(string collectionId, Source source);
     void ScanStatus(Source source, string status);
     Document[] Documents(string[] scope, int offset = 0, int limit = int.MaxValue);

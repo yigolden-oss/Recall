@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Recall.Core;
 using Recall.Sqlite;
 using Recall.Search;
+using Recall.Embeddings;
 
 namespace Recall;
 
@@ -67,17 +68,19 @@ internal static partial class Program
         group.Add(info);
         group.Add(remove);
         var reindex = new Command("reindex", "Rebuild the shared index from stored documents") { name };
-        reindex.SetAction(p => Run(true, store =>
+        reindex.SetAction(p => Run(true, (store, models) =>
         {
             store.Require(p.GetRequiredValue(name));
-            new Indexing(store, new Corpus(store.Home)).Rebuild();
+            new Indexing(store, new Corpus(store.Home), models).Rebuild();
             return 0;
         }));
         group.Add(reindex);
         return group;
     }
 
-    private static int Run(bool write, Func<Store, int> action, bool dryRun = false)
+    private static int Run(bool write, Func<Store, int> action) => Run(write, (store, _) => action(store));
+
+    private static int Run(bool write, Func<Store, Models, int> action, bool dryRun = false)
     {
         try
         {
@@ -85,10 +88,11 @@ internal static partial class Program
             using var writer = write ? home.LockWriter() : null;
             using var guard = dryRun && File.Exists(home.Database)
                 ? Workspace.OpenLock(Path.Combine(home.Home, "writer.lock"), false, false) : null;
-            using var store = new Store(home, write, snapshot: dryRun);
-            var status = action(store);
+            using var models = new Models(home);
+            using var store = new Store(home, write, write ? models.Initial : null, snapshot: dryRun);
+            var status = action(store, models);
             if (write)
-                new Indexing(store, new Corpus(home)).Drain();
+                new Indexing(store, new Corpus(home), models).Drain();
             if (write && store.State().Pending != 0)
             {
                 Console.Error.WriteLine("Indexing incomplete.");
