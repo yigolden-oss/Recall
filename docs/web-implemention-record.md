@@ -1,6 +1,6 @@
 # Recall Web UI implementation plan and record
 
-**Next step** — Finish the accessibility and recovery checks, then validate the final standard and model-bundled archives.
+**Next step** — All 12 steps verified on Linux x64. Append a new entry when the host, browser, contracts or package changes.
 
 The [web design](web-design.md) extends the [requirements](requirements.md) beyond the initial CLI release. Keep the [CLI](../README.md), stdio MCP server and browser on the same local workspace. The first usable milestone lets a visitor inspect and search stored revisions with the source folder offline. Management follows once access controls and write coordination are tested.
 
@@ -24,7 +24,7 @@ The [web design](web-design.md) extends the [requirements](requirements.md) beyo
 | 09 | Document and folder management | 05, 08 | Done |
 | 10 | Sync preview and confirmed application | 09 | Done |
 | 11 | Models and search availability | 06, 08 | Done |
-| 12 | Distribution and acceptance evidence | 10, 11 | In progress |
+| 12 | Distribution and acceptance evidence | 10, 11 | Done |
 
 ## Milestone 1 — Browse and search offline
 
@@ -189,3 +189,11 @@ Added global package management, a local catalog, confirmation for downloads and
 Packaged the trimmed browser, local Fluent assets and notices alongside the native host. The first read-only archive passed the CLI, MCP, recovery, API and Chromium checks without the optional model fixtures. The strengthened access matrix exposed WAL files created at first read. Startup now initializes them and leaves a connection open without a transaction or writer lease. Tests verify unchanged file sizes, modification times, pending work and index contents across anonymous reads and rejected writes. A port conflict no longer rotates credentials and a second server observes rotation in the same workspace.
 
 Chromium checks cover narrow layouts and reconnecting during a write. The Linux host trace found no outgoing connections during offline reads, preview, installation from disk, activation and reindexing. A confirmed download reached a refusing local proxy without the workspace token. Retest both archives with the real fixtures and record final sizes and checksums.
+
+### 2026-12-14 — Step 12 — Done
+
+- **Changes.** Finished packaging and operational guidance in `0d5419b` and `a91b027`. Refined small screens, recovery, progress, paging and cross-browser behavior in `9ebddaa`, `a270a34`, `c1a3191` and `bd0b219`. Tightened network checks in `05e8c45` and fixed nested code examples, blocked storage and download feedback in `0adfb12`. Added the repeatable accessibility audit in `beb4b2c`.
+- **Decisions.** The [workspace design](web-design.md#workspace) records where native controls complement Fluent. Paging renders 25 hits at once while preserving all requested results, their ranking and expanded context. Browser back navigation restores the selected page and position.
+- **Verification.** The [web release validation](web-release-validation.md) records exact commands, checksums, transfer sizes, benchmark results and screenshots. Formatting passed, the Release build was clean and all 16 .NET tests passed. Both the Chromium and Firefox runs passed 44 tests against the Linux x64 archives. A separate non-root run with no installed .NET runtime and loopback as the only network interface covered all 14 Chromium workflows plus the bundled hybrid profile. The final accessibility audit found no violations in 48 views per browser.
+- **Limits.** The download test used a refusing local proxy and the successful installs used local fixtures. Other platforms, physical phones and manual screen-reader use remain unverified.
+- **Follow-up.** Repeat the published checks after any SDK or Fluent upgrade, especially the interop metadata, trimming, asset import map and origin behavior. Keep both archive profiles in the release checks.

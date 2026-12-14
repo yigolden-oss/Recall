@@ -1,5 +1,9 @@
 # Linux x64 release validation
 
+See [Web workspace release validation](web-release-validation.md) for the current packages, browser checks, offline traces and retrieval measurements. The original CLI results below provide a baseline from before `recall serve` was added.
+
+## Original CLI release
+
 Run on 2026-12-14 as a standard user on Ubuntu 26.04 x64, AMD EPYC-Milan, eight visible processors, 16 GiB RAM. SDK 11.0.100, .NET 11.0.0 NativeAOT, clang and embedded SQLite 3.53.4. Linux x64 is the tested target. Other platforms remain untested. The [implementation record](cli-implemention-record.md) tracks fixes and retests.
 
 ## Reproduction

@@ -1,8 +1,10 @@
 # Recall Web UI and `recall serve`
 
-**Status** — Implemented for Linux x64. See the [implementation record](web-implemention-record.md) and [release validation](release-validation.md). This extends the [original requirements](requirements.md) and follows the [current CLI](../README.md) where the requirements leave behavior open.
+**Status** — Implemented for Linux x64. See the [implementation record](web-implemention-record.md) and [release validation](web-release-validation.md). This extends the [original requirements](requirements.md) and follows the [current CLI](../README.md) where the requirements leave behavior open.
 
 Recall opens a local workspace for browsing the knowledge base, checking what an agent can retrieve, and managing the same data as the CLI. The central distinction in the interface is between **the stored revision** and **the file on disk**. A user can inspect and query the former even when the latter is unavailable.
+
+[Desktop reader](images/web-documents.png) · [Dark mode search](images/web-search.png) · [Phone citation](images/web-mobile.png)
 
 ## Starting and returning
 
@@ -56,6 +58,8 @@ Use [Fluent UI Blazor](https://www.fluentui-blazor.net/) throughout. Keep the se
 | Search and forms | `FluentSearch`, `FluentSelect`, `FluentNumberField`, `FluentTextField`, `FluentCheckbox` | Persistent labels, inline validation and explicit submit. |
 | Feedback | `FluentMessageBar`, `FluentProgressRing`, dialog and toast providers | Persistent warnings for incomplete data, dialogs for consequential changes, toasts for routine success. |
 
+The released client uses Fluent for the theme, layout, source grid, icons, command buttons, dialog, text field, progress indicators and providers. It combines these with native links, form controls and disclosures. Links retain browser history, number inputs provide range validation and the disclosure elements keep details accessible by keyboard. The responsive controls share the same theme and focus styles.
+
 Use Fluent design tokens for neutral surfaces, borders, typography, focus rings and interaction states. Set a teal accent through the theme, with a pale accent selection surface and a distinct focus outline. Reserve warning and error colors for actionable conditions. Default to the system color scheme and offer light and dark overrides. Use the local system font stack, a 4 px spacing scale, 16–24 px content gutters and Fluent outline icons. Limit custom CSS to layout, responsive behavior and document typography.
 
 Support keyboard-only use, visible focus, forced colors, reduced motion and 200% zoom. Enter opens a selected item. Escape closes a menu or dialog and returns focus to its trigger. Announce changed result counts and operation outcomes through a polite live region. Preserve text labels for status and errors. Destructive dialogs default focus to Cancel.
@@ -66,7 +70,7 @@ Support keyboard-only use, visible focus, forced colors, reduced motion and 200%
 
 List stored documents by path with title, file type and revision. Filter across the collection on the server before pagination. Show 50 rows per page by default. Display enough parent path to distinguish duplicate filenames. A refresh checks the database for CLI changes without rescanning source files.
 
-The reader shows stored text with preserved line breaks, including extracted PDF text. Show the full source path, revision and a collapsible section with document ID, source ID, hash and processing version. Load long documents in ranges. On revision change, offer to reload instead of combining text from different revisions. Never fetch embedded images, execute markup or load the original file to populate the reader.
+The reader shows stored text with preserved line breaks, including extracted PDF text. Show the full source path, revision and a collapsible section with document ID, source ID, hash and processing version. Load long documents in ranges. Markdown has a reading view for headings, lists and fenced examples. Plain text shows the stored characters. Cited ranges always use the original text so highlighting stays aligned. On revision change, offer to reload instead of combining text from different revisions. Never fetch embedded images, execute markup or load the original file to populate the reader.
 
 | Action | Interaction and outcome |
 | --- | --- |
