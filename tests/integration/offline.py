@@ -127,7 +127,9 @@ class WebOffline(Web):
                 self.env.update(https_proxy=uri, HTTPS_PROXY=uri, no_proxy="", NO_PROXY="")
                 for disabled in (True, False):
                     log = self.cwd / "host-connect.log"
-                    trace = ["strace", "-qq", "-f", "-o", log, "-s", "0", "-e", "trace=connect"]
+                    # Capture socket addresses but never HTTP request or response bytes.
+                    trace = ["strace", "-qq", "-f", "-o", log, "-s", "0", "-e",
+                             "trace=bind,connect,sendto,sendmsg,sendmmsg"]
                     if disabled:
                         trace += ["-e", "inject=connect:error=ENETDOWN"]
                     with self.serve(prefix=trace):
@@ -146,6 +148,11 @@ class WebOffline(Web):
                         self.write(c + "/reindex")
                     calls = log.read_text()
                     self.assertNotIn("connect(", calls, calls[:600])
+                    # Responses go to accepted sockets. No send may specify a new network destination.
+                    addresses = [line for line in calls.splitlines() if "AF_INET" in line]
+                    self.assertTrue(addresses)
+                    self.assertTrue(all("bind(" in line and ('"127.0.0.1"' in line or '"::1"' in line)
+                                        for line in addresses), addresses[:3])
                     self.assertFalse(targets)
                 # Confirm the download path in a new process with only a loopback proxy.
                 with self.serve(prefix=trace):
