@@ -19,6 +19,7 @@ public interface IStore
     IndexState State();
     Operation[] Pending();
     Record[] Records(string documentId);
+    HashSet<string> CurrentChunks(string[] scope, string[] ids);
     Citation[] Citations(string[] scope, string[] chunks);
     int ChunkCount();
     DocumentRange? Range(string[] scope, string id, int offset, int length);

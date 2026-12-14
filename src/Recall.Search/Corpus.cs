@@ -2,6 +2,8 @@ using System.Globalization;
 using Recall.Core;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.Analysis.Filters;
+using Rowles.LeanCorpus.Analysis.Tokenisers;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
@@ -14,6 +16,8 @@ namespace Recall.Search;
 
 public sealed class Corpus(Workspace home) : IIndex
 {
+    private static Analyser Analyzer() => new(new CJKBigramTokeniser(), new LowercaseFilter(), new StopWordFilter());
+
     private string Folder(string generation) => Path.Combine(home.Indexes, generation);
     private string Lease(string generation) => Path.Combine(Folder(generation), "lease");
 
@@ -37,14 +41,18 @@ public sealed class Corpus(Workspace home) : IIndex
         }
     }
 
-    public void Commit(string generation, IEnumerable<Replacement> changes, bool fresh, int expected)
+    public void Commit(string generation, IEnumerable<Replacement> changes, bool fresh, int? expected)
     {
+        // Prepare the entire bounded incremental batch, including inference, before
+        // acquiring a lease. Fresh generations have no readers and can stream.
+        if (!fresh)
+            changes = changes.ToArray();
         Directory.CreateDirectory(Folder(generation));
         using var lease = Workspace.OpenLock(Lease(generation), true);
         using var directory = new MMapDirectory(Folder(generation));
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
-            DefaultAnalyser = new StandardAnalyser(),
+            DefaultAnalyser = Analyzer(),
             BuildHnswOnFlush = false
         }))
         {
@@ -53,7 +61,6 @@ public sealed class Corpus(Workspace home) : IIndex
                 // LeanCorpus applies a queued term deletion to additions in the same commit.
                 // Commit deletes first under the exclusive lease. SQLite still owns the pending
                 // operations if the process stops at either boundary.
-                changes = changes.ToArray();
                 foreach (var change in changes)
                     writer.DeleteDocuments(new TermQuery("document", change.DocumentId));
                 writer.Commit();
@@ -69,6 +76,8 @@ public sealed class Corpus(Workspace home) : IIndex
             writer.WaitForMerges();
             writer.Commit();
         }
+        if (expected == null)
+            return;
         using var reader = new IndexSearcher(directory);
         if (reader.Count(new MatchAllDocsQuery()) != expected)
             throw new InvalidDataException("Index coverage mismatch. Run recall collection reindex <name>.");
@@ -96,7 +105,7 @@ public sealed class Corpus(Workspace home) : IIndex
     public Candidate[] Keyword(string generation, string[] scope, string query, int take)
     {
         var sink = new Terms();
-        new StandardAnalyser().Analyse(query, sink);
+        Analyzer().Analyse(query, sink);
         if (sink.Values.Count == 0)
             return [];
         var words = new BooleanQuery.Builder();

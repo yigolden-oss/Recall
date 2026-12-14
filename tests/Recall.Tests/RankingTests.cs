@@ -9,6 +9,48 @@ namespace Recall.Tests;
 [TestClass]
 public class RankingTests
 {
+    [TestMethod]
+    public void IncrementalVectorCoverageSurvivesBatchesAndMerges()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var home = new Workspace(temp.FullName);
+            var index = new Corpus(home);
+            var encoder = new Encoder();
+            using var db = new Store(home, true, () => (encoder.Profile, null));
+            var a = db.CreateCollection("a");
+            var ingestion = new Ingestion(db, new Extractor(), encoder);
+            var folder = temp.CreateSubdirectory("manuals");
+            var file = Path.Combine(folder.FullName, "first.txt");
+            File.WriteAllText(file, "eligible");
+            ingestion.Add(a, folder.FullName);
+            var service = new Indexing(db, index, encoder);
+            service.Drain();
+            for (int i = 0; i < 260; i++)
+                File.WriteAllText(Path.Combine(folder.FullName, $"doc{i}.txt"), "outside");
+            a = db.Require("a");
+            Assert.AreEqual(260, ingestion.Sync(a, false, false).Added);
+            service.Drain();
+            var retrieval = new Retrieval(db, index, encoder);
+            for (int i = 0; i < 18; i++)
+            {
+                bool visible = i % 2 != 0;
+                File.WriteAllText(file, visible ? "eligible" : "unrelated");
+                ingestion.Update(a, file);
+                service.Drain();
+                var result = retrieval.Search([a.Id], "query", "semantic", 500);
+                Assert.HasCount(visible ? 261 : 260, result.Results);
+                if (visible)
+                    Assert.AreEqual("eligible", result.Results[^1].Content);
+            }
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
     private sealed class Encoder : IModels, IEncoder
     {
         public int Calls { get; set; }

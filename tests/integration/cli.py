@@ -28,6 +28,24 @@ class Cli(unittest.TestCase):
 
 
 class CliTests(Cli):
+    def test_formats(self):
+        self.cli("collection", "create", "a")
+        fixtures = Path(__file__).resolve().parents[1] / "Recall.Tests" / "Fixtures"
+        self.assertIn("page 2", self.data("add", "a", fixtures / "pages.pdf")["diagnostics"][0])
+        self.assertIn("OCR", self.cli("add", "a", fixtures / "image.pdf", ok=False))
+        for term, page in [("Left", 1), ("中文", 3), ("CAFÉ", 3)]:
+            hit, = self.data("search", "a", term)["results"]
+            self.assertEqual(page, hit["page"])
+        path = self.cwd / "more.txt"
+        path.write_text("extra")
+        self.cli("update", "a", path, ok=False)
+        self.cli("add", "a", path)
+        path.write_text("modified")
+        self.cli("update", "a", path)
+        self.assertEqual(2, self.data("search", "a", "modified")["results"][0]["revision"])
+        self.cli("collection", "remove", "a", "--yes")
+        self.assertEqual("modified", path.read_text())
+
     def test_sync(self):
         self.cli("collection", "create", "work")
         a, b = self.cwd / "a", self.cwd / "b"

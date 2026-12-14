@@ -22,14 +22,22 @@ public sealed partial class Store
     public Record[] Records(string documentId) =>
         Query(SelectRecords + "d.id=$id ORDER BY k.ordinal", ReadRecord, ("$id", documentId)).ToArray();
 
+    public HashSet<string> CurrentChunks(string[] scope, string[] ids) =>
+        Query("SELECT k.id" + FromDocuments + """
+             JOIN chunks k ON k.document=d.id AND k.revision=d.revision
+             WHERE k.id IN (SELECT value FROM json_each($ids)) AND
+            """ + Scope, r => r.GetString(0), Allowed(scope),
+            ("$ids", JsonSerializer.Serialize(ids, StorageJson.Default.StringArray))).ToHashSet(StringComparer.Ordinal);
+
     public Citation[] Citations(string[] scope, string[] chunks) =>
         Query(SelectRecords + Scope + " AND k.id IN (SELECT value FROM json_each($ids))", r => Citation.From(ReadRecord(r)),
             Allowed(scope), ("$ids", JsonSerializer.Serialize(chunks, StorageJson.Default.StringArray))).ToArray();
 
     public Citation[] Neighbors(string[] scope, string id, int count) =>
         Query(SelectRecords + Scope + """
-            AND EXISTS(SELECT 1 FROM chunks anchor WHERE anchor.id=$id AND anchor.document=k.document
-              AND anchor.revision=k.revision AND k.ordinal BETWEEN anchor.ordinal-$n AND anchor.ordinal+$n)
+            AND k.document=(SELECT document FROM chunks WHERE id=$id)
+            AND k.ordinal BETWEEN (SELECT ordinal-$n FROM chunks WHERE id=$id AND revision=d.revision)
+                              AND (SELECT ordinal+$n FROM chunks WHERE id=$id AND revision=d.revision)
             ORDER BY k.ordinal
             """, r => Citation.From(ReadRecord(r)), Allowed(scope), ("$id", id), ("$n", count)).ToArray();
 

@@ -19,8 +19,14 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null)
         // Earlier operations for the same ID are superseded by its current SQLite revision.
         var latest = pending.Reverse().DistinctBy(op => op.DocumentId).Reverse().ToArray();
         var encoder = latest.All(op => op.Delete) ? null : Encoder(state.Profile);
-        var changes = latest.Select(op => new Replacement(op.DocumentId, op.Delete ? [] : store.Records(op.DocumentId)));
-        index.Commit(state.Generation, Embed(changes, encoder), false, store.ChunkCount());
+        // Bound memory even when importing a second large folder. Keep the queue
+        // intact until every batch commits and total coverage has been verified.
+        foreach (var batch in latest.Chunk(128))
+        {
+            var changes = batch.Select(op => new Replacement(op.DocumentId, op.Delete ? [] : store.Records(op.DocumentId)));
+            int? expected = batch[^1] == latest[^1] ? store.ChunkCount() : null;
+            index.Commit(state.Generation, Embed(changes, encoder), false, expected);
+        }
         store.Acknowledge(pending[^1].Sequence);
     }
 

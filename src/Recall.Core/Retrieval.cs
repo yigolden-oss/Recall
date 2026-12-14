@@ -21,7 +21,7 @@ public interface IIndex
 {
     bool Exists(string generation);
     IDisposable Pin(string generation);
-    void Commit(string generation, IEnumerable<Replacement> changes, bool fresh, int expected);
+    void Commit(string generation, IEnumerable<Replacement> changes, bool fresh, int? expected);
     Candidate[] Keyword(string generation, string[] scope, string query, int take);
     Candidate[] Semantic(string generation, string[] scope, float[] vector, int take);
     void RetireExcept(string generation);
@@ -48,7 +48,8 @@ public sealed class Retrieval(IStore store, IIndex index, IModels? models = null
                     continue;
                 bool missing = !exists && store.ChunkCount() > 0;
                 var result = SearchGeneration(state, scope, query, mode, limit, exists, missing);
-                if (store.State().Generation == state.Generation)
+                var after = store.State();
+                if (after.Generation == state.Generation && after.Sequence == state.Sequence && after.Pending == state.Pending)
                     return result;
             }
             catch (IOException) when (store.State().Generation != state.Generation)
@@ -115,10 +116,10 @@ public sealed class Retrieval(IStore store, IIndex index, IModels? models = null
             var hits = retrieve(take);
             var ranked = hits.Where(h => h.Score >= minimum).OrderByDescending(h => h.Score)
                 .ThenBy(h => h.ChunkId, StringComparer.Ordinal).DistinctBy(h => h.ChunkId).ToArray();
-            var valid = store.Citations(scope, ranked.Select(x => x.ChunkId).ToArray()).Select(x => x.ChunkId).ToHashSet();
+            var valid = store.CurrentChunks(scope, ranked.Select(x => x.ChunkId).ToArray());
             var selected = ranked.Where(h => valid.Contains(h.ChunkId)).Take(count).ToArray();
-            if (hits.Length < take || hits.Min(h => h.Score) < minimum ||
-                (selected.Length == count && selected[^1].Score > hits.Min(h => h.Score)))
+            var tail = hits.Length == 0 ? double.NegativeInfinity : hits.Min(h => h.Score);
+            if (hits.Length < take || tail < minimum || (selected.Length == count && selected[^1].Score > tail))
                 return selected.Select(x => x.ChunkId).ToArray();
             take = checked(take * 2);
         }

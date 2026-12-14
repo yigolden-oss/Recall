@@ -200,3 +200,7 @@ Pinned Microsoft.ML.OnnxRuntime 1.28.0. The linux-x64 native asset does not incl
 ### 2026-12-14 — Steps 05, 10, 12 — In progress
 
 Published upgrade tests passed for zero, one and two bundled packages, exact default selection, explicit user selection, replacement of an installation, offline restores and read-only paths. A 100-sync test found the short-lived index writer disposed completed background merges before publication, leaving 89 separate segments after 88 changes. Waiting for merges and committing before disposal reduced the workload from over one minute to 8.81 s. tests/integration/recovery.py passed the repeated-sync checks (every MCP result compared with source expectations) and replay after actual process termination between commits and a forced acknowledgment failure. Dry-run file hashes remained identical with pending work.
+
+### 2026-12-14 — Steps 03, 05, 10, 11 — Done
+
+The published multilingual PDF test located 中文测试 but missed 中文. Switched both query and indexing analysis to LeanCorpus CJK bigrams with lowercase and stop-word filtering. The format regression now passes with correct page citations. Limited incremental work to batches of 128 documents, prepared embeddings before the exclusive generation lease and validated candidate IDs without loading every excerpt. RECALL_TEST_MODELS=/tmp/recall-ref dotnet test passed 15 tests, including 260 incremental additions and 18 vector updates through merges.
