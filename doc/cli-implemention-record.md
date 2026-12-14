@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 03. Implement and test extraction and chunking.
+**Next step** — 04. Persist extracted documents, revisions and pending operations.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -14,8 +14,8 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | --- | --- | --- | --- |
 | 01 | NativeAOT build and compatibility tests | — | Done |
 | 02 | Shared storage and collections | 01 | Done |
-| 03 | Extraction and chunking | 01 | In progress |
-| 04 | Document commands and durable changes | 02, 03 | Planned |
+| 03 | Extraction and chunking | 01 | Done |
+| 04 | Document commands and durable changes | 02, 03 | In progress |
 | 05 | Keyword search and index recovery | 04 | Planned |
 | 06 | Folder synchronization | 05 | Planned |
 | 07 | Read-only MCP session | 05 | Planned |
@@ -152,3 +152,7 @@ Created the net11.0 solution, isolated MSTest project and scripts/publish.sh. SD
 ### 2026-12-14 — Step 02 — Done
 
 Added the WAL schema, version guard, per-home writer lock and collection commands including --yes and --json. Removal queues deletions in the same transaction as cascading stored data. dotnet build --no-restore was clean. python3 tests/integration/cli.py passed against separate Debug processes, including duplicate and relative path rejection, home isolation, cancellation, persistence and ID replacement. Source survival with actual content is covered next in 04.
+
+### 2026-12-14 — Step 03 — Done
+
+Added IExtractor, the local preview PDF adapter, Markdig sections, strict text decoding and a repeatable chunker with a replaceable token counter. Ranges use UTF-16 start and exclusive end. Overlap is applied inside oversized blocks to avoid duplicating unrelated paragraphs. dotnet test passed 4 tests, including the generated PDF fixtures (two columns, blank middle page, Chinese and accented text, image-only), Unicode ranges, CRLF, nested headings and long/short code fences.

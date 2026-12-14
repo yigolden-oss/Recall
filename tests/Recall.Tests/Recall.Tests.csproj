@@ -1,5 +1,6 @@
 <Project Sdk="MSTest.Sdk/4.5.3">
   <ItemGroup>
+    <None Update="Fixtures/*.pdf" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Recall.Core/Recall.Core.csproj" />
     <ProjectReference Include="../../src/Recall.Sqlite/Recall.Sqlite.csproj" />
     <ProjectReference Include="../../src/Recall.Search/Recall.Search.csproj" />
