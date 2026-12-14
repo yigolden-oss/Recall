@@ -1,3 +1,5 @@
+# The repository editor settings use CRLF by default.
+* whitespace=cr-at-eol
 *.cs text eol=crlf
 *.sh text eol=lf
 *.pdf binary

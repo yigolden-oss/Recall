@@ -204,3 +204,7 @@ Published upgrade tests passed for zero, one and two bundled packages, exact def
 ### 2026-12-14 — Steps 03, 05, 10, 11 — Done
 
 The published multilingual PDF test located 中文测试 but missed 中文. Switched both query and indexing analysis to LeanCorpus CJK bigrams with lowercase and stop-word filtering. The format regression now passes with correct page citations. Limited incremental work to batches of 128 documents, prepared embeddings before the exclusive generation lease and validated candidate IDs without loading every excerpt. RECALL_TEST_MODELS=/tmp/recall-ref dotnet test passed 15 tests, including 260 incremental additions and 18 vector updates through merges.
+
+### 2026-12-14 — Steps 11–12 — In progress
+
+The first full archive verifier passed all ten integration tests and 17 empty network traces. At 0.795 INT8 and 0.780 FP32 the 16-question held-out set produced 12/12 hybrid recall@10 for each, but one and two false positives respectively among four unrelated queries. Expanded the independent calibration set to 24 targets and 30 unrelated queries. Maximizing the mean of target recall@10 and unrelated rejection on a 0.005 grid favors 0.800 INT8 and 0.795 FP32. Retest the cutoff changes and direct file loading for the two pinned, self-contained exports against the baseline peaks of 674416 and 1643080 KiB.

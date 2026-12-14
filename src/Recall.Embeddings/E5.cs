@@ -8,12 +8,15 @@ namespace Recall.Embeddings;
 
 public sealed class E5 : IEncoder, IDisposable
 {
+    private const string Int8 = "4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c";
+    private const string Fp32 = "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff";
+
     private readonly Manifest _manifest;
     private readonly Tokenizer _tokenizer;
     private readonly InferenceSession _session;
     public Profile Profile { get; }
     // See tests/benchmark/calibrate.py for the labeled calibration set.
-    public float MinimumSimilarity => _manifest.GraphSha256 == "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff" ? 0.780f : 0.795f;
+    public float MinimumSimilarity => _manifest.GraphSha256 == Fp32 ? 0.795f : 0.800f;
 
     internal E5(string directory, Manifest manifest)
     {
@@ -29,8 +32,13 @@ public sealed class E5 : IEncoder, IDisposable
         _tokenizer = Tokenizer.FromFile(Manifest.FileIn(directory, _manifest.Tokenizer));
         try
         {
-            // Loading bytes keeps external tensor paths outside the graph resolution process.
-            _session = new InferenceSession(File.ReadAllBytes(Manifest.FileIn(directory, _manifest.Graph)), options);
+            // The two verified catalog exports are self-contained. Let ORT read them
+            // directly to avoid retaining a second copy of the weights on the managed heap.
+            // For other graphs omit the base path so they cannot resolve external tensors.
+            string path = Manifest.FileIn(directory, _manifest.Graph);
+            _session = _manifest.GraphSha256 is Int8 or Fp32
+                ? new InferenceSession(path, options)
+                : new InferenceSession(File.ReadAllBytes(path), options);
             if (!_session.InputNames.Order().SequenceEqual(_manifest.Inputs.Order()) ||
                 !_session.OutputMetadata.TryGetValue(_manifest.Output, out NodeMetadata? node) ||
                 node.ElementType != typeof(float) || node.Dimensions.Length != (_manifest.Pooling == "mean" ? 3 : 2) ||

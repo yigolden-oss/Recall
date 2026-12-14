@@ -1,7 +1,6 @@
 """Set RECALL_TEST_MODELS to the folder holding both catalog revisions."""
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import subprocess
 import time
@@ -30,6 +29,33 @@ class ModelTests(Cli):
     def state(self):
         with sqlite3.connect(self.home / "recall.db") as db:
             return db.execute("SELECT generation,model,fingerprint FROM state").fetchone()
+
+    def test_interrupted_activation(self):
+        self.cli("model", "install", self.models / "int8-v1")
+        (self.docs / "long.txt").write_text("Starfruit grows in a tropical climate. " * 3000)
+        self.cli("sync", "a")
+        before = self.state()
+        original = self.data("search", "a", "Amsterdam")
+        self.docs.rename(self.cwd / "offline")
+        indexes = self.home / "indexes"
+        old = set(indexes.iterdir())
+        process = subprocess.Popen([BIN, "model", "use", INT8], env=self.env, cwd=self.cwd,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 60
+            # A fresh generation is created after staging chunks and before embedding batches.
+            while set(indexes.iterdir()) == old:
+                self.assertIsNone(process.poll())
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.005)
+        finally:
+            process.kill()
+            process.communicate()
+        self.assertEqual(before, self.state())
+        self.assertEqual(original, self.data("search", "a", "Amsterdam"))
+        self.cli("collection", "reindex", "a")
+        self.assertEqual(original, self.data("search", "a", "Amsterdam"))
+        self.assertEqual(1, len(list(indexes.iterdir())))
 
     def test_switch(self):
         server = Server(self, "--collection", "a")
