@@ -64,6 +64,10 @@ public sealed class Corpus(Workspace home) : IIndex
                     writer.AddDocument(ToDocument(record));
             }
             writer.Commit();
+            // This writer lives for one command. LeanCorpus publishes completed
+            // background merges only at a subsequent commit.
+            writer.WaitForMerges();
+            writer.Commit();
         }
         using var reader = new IndexSearcher(directory);
         if (reader.Count(new MatchAllDocsQuery()) != expected)

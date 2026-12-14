@@ -10,6 +10,24 @@ BIN = Path(os.getenv("RECALL_BIN", "src/Recall/bin/Debug/net11.0/recall")).resol
 
 
 class Cli(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.cwd = Path(work.name)
+        self.home = self.cwd / "state"
+        self.env = dict(os.environ, RECALL_HOME=str(self.home))
+
+    def cli(self, *args, ok=True, stdin="", env=None):
+        p = subprocess.run([*getattr(self, "prefix", []), BIN, *args], input=stdin, text=True, capture_output=True,
+                           env=env or self.env, cwd=self.cwd, timeout=90)
+        self.assertEqual(ok, p.returncode == 0, (args, p.stdout, p.stderr))
+        return p.stdout if ok else p.stderr
+
+    def data(self, *args):
+        return json.loads(self.cli(*args, "--json"))
+
+
+class CliTests(Cli):
     def test_sync(self):
         self.cli("collection", "create", "work")
         a, b = self.cwd / "a", self.cwd / "b"
@@ -50,22 +68,6 @@ class Cli(unittest.TestCase):
         self.assertEqual(2, self.data("sync", "work")["unchanged"])
         self.assertEqual(previous, self.data("list", "work"))
         self.assertTrue((a / "four.txt").exists())
-
-    def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.cwd = Path(work.name)
-        self.home = self.cwd / "state"
-        self.env = dict(os.environ, RECALL_HOME=str(self.home))
-
-    def cli(self, *args, ok=True, stdin="", env=None):
-        p = subprocess.run([*getattr(self, "prefix", []), BIN, *args], input=stdin, text=True, capture_output=True,
-                           env=env or self.env, cwd=self.cwd, timeout=90)
-        self.assertEqual(ok, p.returncode == 0, (args, p.stdout, p.stderr))
-        return p.stdout if ok else p.stderr
-
-    def data(self, *args):
-        return json.loads(self.cli(*args, "--json"))
 
     def test_collections(self):
         self.assertEqual([], self.data("collection", "list"))
