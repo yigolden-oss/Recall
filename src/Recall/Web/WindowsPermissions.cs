@@ -44,8 +44,8 @@ internal static class WindowsPermissions
             return true;
         }
 
-        const FileSystemRights readOnly = FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize;
-        if (home.Attributes.HasFlag(FileAttributes.ReparsePoint) || !Safe(home.GetAccessControl(), readOnly))
+        const FileSystemRights ReadOnly = FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize;
+        if (home.Attributes.HasFlag(FileAttributes.ReparsePoint) || !Safe(home.GetAccessControl(), ReadOnly))
         {
             throw new UnauthorizedAccessException("Use a private Recall home writable only by your account, SYSTEM and Administrators.");
         }

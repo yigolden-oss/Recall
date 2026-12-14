@@ -48,15 +48,15 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
             try
             {
                 string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('/', '_').Replace('+', '-');
-                using (var stream = OperatingSystem.IsWindows()
+                using (FileStream stream = OperatingSystem.IsWindows()
                     ? WindowsPermissions.CreateToken(temp)
                     : new FileStream(temp, new FileStreamOptions
-                        {
-                            Mode = FileMode.CreateNew,
-                            Access = FileAccess.Write,
-                            Share = FileShare.None,
-                            UnixCreateMode = Private
-                        }))
+                    {
+                        Mode = FileMode.CreateNew,
+                        Access = FileAccess.Write,
+                        Share = FileShare.None,
+                        UnixCreateMode = Private
+                    }))
                 {
                     stream.Write(Encoding.ASCII.GetBytes(token));
                 }
