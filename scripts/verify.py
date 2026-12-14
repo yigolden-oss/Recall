@@ -106,7 +106,7 @@ def main():
             env["RECALL_TEST_MODELS"] = str(Path(env["RECALL_TEST_MODELS"]).resolve())
         else:
             env.pop("RECALL_TEST_MODELS", None)
-        cases = ["cli", "mcp", "recovery", "web"]
+        cases = ["cli", "archives", "mcp", "recovery", "web"]
         if args.browser:
             cases.append("browser")
         if full:

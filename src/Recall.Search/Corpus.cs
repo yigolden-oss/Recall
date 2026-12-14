@@ -19,6 +19,15 @@ namespace Recall.Search;
 
 public sealed class Corpus(Workspace home) : IIndex
 {
+    public const string Format = "leancorpus-4.1.0-v1";
+
+    public void Verify(string generation, int expected)
+    {
+        using var directory = new MMapDirectory(Folder(generation));
+        using var reader = new IndexSearcher(directory);
+        CheckCoverage(reader, expected);
+    }
+
     private static Analyser Analyzer() => new(new CJKBigramTokeniser(), new LowercaseFilter(), new StopWordFilter());
 
     private string Folder(string generation) => Path.Combine(home.Indexes, generation);
@@ -98,6 +107,11 @@ public sealed class Corpus(Workspace home) : IIndex
         }
 
         using var reader = new IndexSearcher(directory);
+        CheckCoverage(reader, expected.Value);
+    }
+
+    private static void CheckCoverage(IndexSearcher reader, int expected)
+    {
         if (reader.Count(new MatchAllDocsQuery()) != expected)
         {
             throw new InvalidDataException("Index coverage mismatch. Run recall collection reindex <name>.");

@@ -56,7 +56,9 @@ public sealed partial class Store
         }
     }
 
-    public void Save(Source source, Stored stored, Chunk[] chunks) => Transaction(() =>
+    public void Save(Source source, Stored stored, Chunk[] chunks) => Transaction(() => SaveDocument(source, stored, chunks));
+
+    private void SaveDocument(Source source, Stored stored, Chunk[] chunks)
     {
         Document d = stored.Document;
         Register(d.CollectionId, source);
@@ -70,7 +72,7 @@ public sealed partial class Store
         ReplaceChunks(d, chunks);
         Execute("INSERT INTO pending(collection,document,revision,deleted) VALUES($c,$id,$rev,0)",
             ("$c", d.CollectionId), ("$id", d.DocumentId), ("$rev", d.Revision));
-    });
+    }
 
     private void ReplaceChunks(Document d, Chunk[] chunks, bool staging = false)
     {

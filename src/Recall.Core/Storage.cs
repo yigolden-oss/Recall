@@ -44,6 +44,9 @@ public sealed record Operation(long Sequence, string CollectionId, string Docume
 
 public static class Id
 {
+    public static bool Valid(string type, string id) => id.StartsWith(type + "_", StringComparison.Ordinal)
+        && Guid.TryParseExact(id.AsSpan(type.Length + 1), "N", out _);
+
     public static string New(string type) => $"{type}_{Guid.NewGuid():N}";
 }
 
@@ -83,13 +86,17 @@ public static class Collections
     public static Collection Require(this IEnumerable<Collection> collections, string name)
         => collections.SingleOrDefault(x => x.Name == name) ?? throw new ArgumentException($"Unknown collection '{name}'.");
 
-    public static void ValidateName(this IStore store, string name)
+    public static void ValidateName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name.Any(char.IsControl))
         {
             throw new ArgumentException("Provide a nonempty collection name without surrounding whitespace or control characters.");
         }
+    }
 
+    public static void ValidateName(this IStore store, string name)
+    {
+        ValidateName(name);
         if (store.Collections().Any(x => x.Name == name))
         {
             throw new ArgumentException($"Collection '{name}' already exists.");

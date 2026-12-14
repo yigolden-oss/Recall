@@ -19,6 +19,7 @@ internal static partial class Program
         AddDocuments(root);
         AddSearch(root);
         root.Add(ModelCommands());
+        root.Add(WorkspaceCommands());
         root.Add(Mcp.Command());
         Command serve = Web.Serve.Command();
         root.Add(serve);
@@ -92,6 +93,7 @@ internal static partial class Program
             return 0;
         }));
         group.Add(reindex);
+        AddArchives(group, true);
         return group;
     }
 
@@ -156,6 +158,7 @@ internal static partial class Program
 [JsonSerializable(typeof(Collection))]
 [JsonSerializable(typeof(Collection[]))]
 [JsonSerializable(typeof(Changes))]
+[JsonSerializable(typeof(Transfer.TransferResult))]
 [JsonSerializable(typeof(Document[]))]
 [JsonSerializable(typeof(SearchResult))]
 [JsonSerializable(typeof(CollectionSummary[]))]

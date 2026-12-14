@@ -44,6 +44,24 @@ class Distribution(Cli):
         self.assertEqual(ok, result.returncode == 0, (args, result.stderr))
         return json.loads(result.stdout) if result.stdout and ok else None
 
+    def test_bundle_to_standard_transfer(self):
+        bundled = self.bundle("sender", INT8, default=INT8)
+        plain = self.bundle("receiver")
+        self.run_bin(bundled, "collection", "create", "wiki")
+        file = self.cwd / "sessions.txt"
+        file.write_text("Sessions expire after 30 minutes of inactivity.")
+        self.run_bin(bundled, "add", "wiki", file)
+        file.unlink()
+        expected = self.run_bin(bundled, "search", "wiki", "sessions")
+        archive = self.cwd / "wiki.recall"
+        self.assertEqual([INT8], self.run_bin(bundled, "workspace", "export", "-o", archive)["models"])
+        self.env["RECALL_HOME"] = str(self.cwd / "receiver-data")
+        self.run_bin(plain, "workspace", "import", archive)
+        self.assertEqual(expected, self.run_bin(plain, "search", "wiki", "sessions", "--mode", "hybrid"))
+        model, = self.run_bin(plain, "model", "list")
+        self.assertEqual("user", model["source"])
+        self.assertTrue(model["active"])
+
     def test_upgrades(self):
         plain = self.bundle("zero")
         one = self.bundle("one", INT8, default=INT8)

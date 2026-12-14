@@ -1,4 +1,5 @@
 """Linux acceptance. strace follows every thread and injects ENETDOWN in the disconnected run."""
+import json
 import os
 import re
 from pathlib import Path
@@ -50,6 +51,15 @@ class Offline(Cli):
                 self.assertEqual(self.data("search", "work", original, "--mode", mode),
                                  server.call("search", query=original, mode=mode))
             if disabled:
+                archive = self.cwd / "offline.recall"
+                destination = dict(self.env, RECALL_HOME=str(self.cwd / "restored"))
+                trace(True)
+                self.cli("workspace", "export", "-o", archive)
+                trace(True)
+                self.cli("workspace", "import", archive, env=destination)
+                trace(True)
+                result = self.cli("search", "work", original, "--mode", "hybrid", "--json", env=destination)
+                self.assertEqual(server.call("search", query=original, mode="hybrid"), json.loads(result))
                 server.close()
 
         self.prefix = []

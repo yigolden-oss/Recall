@@ -78,9 +78,11 @@ public sealed partial class Models(Workspace home, string? bundledRoot = null) :
         }
     }
 
+    public IEnumerable<Package> UserPackages(string? key = null) => Inspect(home.Models, "user", key);
+
     public IEnumerable<Package> Discover(string? key = null)
     {
-        foreach (IGrouping<string, Package> group in Inspect(_bundled, "bundled", key).Concat(Inspect(home.Models, "user", key)).GroupBy(p => p.Key))
+        foreach (IGrouping<string, Package> group in Inspect(_bundled, "bundled", key).Concat(UserPackages(key)).GroupBy(p => p.Key))
         {
             bool conflict = group.Where(p => p.Error == null).Select(p => p.Profile.Fingerprint).Distinct().Skip(1).Any();
             foreach (Package? package in group)

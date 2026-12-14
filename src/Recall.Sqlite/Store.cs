@@ -161,10 +161,13 @@ public sealed partial class Store : IStore, IDisposable
         CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL) STRICT;
         CREATE TABLE sources(
           id TEXT PRIMARY KEY, collection TEXT NOT NULL REFERENCES collections ON DELETE CASCADE,
-          name TEXT NOT NULL, folder INTEGER NOT NULL, status TEXT, UNIQUE(collection,name), UNIQUE(collection,id)
+          name TEXT NOT NULL CHECK(name NOT IN ('', '.', '..') AND name NOT GLOB '*[/:\]*'),
+          folder INTEGER NOT NULL CHECK(folder IN (0,1)), status TEXT, UNIQUE(collection,name), UNIQUE(collection,id)
         ) STRICT;
         CREATE TABLE documents(
-          id TEXT PRIMARY KEY, collection TEXT NOT NULL, source TEXT NOT NULL, path TEXT NOT NULL,
+          id TEXT PRIMARY KEY, collection TEXT NOT NULL, source TEXT NOT NULL,
+          path TEXT NOT NULL CHECK(path NOT GLOB '*[:\]*' AND instr('/'||path||'/', '//')=0
+            AND instr('/'||path||'/', '/./')=0 AND instr('/'||path||'/', '/../')=0),
           title TEXT NOT NULL, hash TEXT NOT NULL, processing TEXT NOT NULL, revision INTEGER NOT NULL,
           text TEXT NOT NULL, locations TEXT NOT NULL,
           FOREIGN KEY(collection,source) REFERENCES sources(collection,id) ON DELETE CASCADE,
