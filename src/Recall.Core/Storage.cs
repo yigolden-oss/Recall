@@ -17,6 +17,12 @@ public interface IStore
     void Create(string name);
     void Remove(Collection collection);
     IndexState State();
+    Operation[] Pending();
+    Record[] Records(string documentId);
+    Citation[] Citations(string[] scope, string[] chunks);
+    int ChunkCount();
+    void Acknowledge(long sequence);
+    void Publish(string generation);
     void Register(string collectionId, Source source);
     void ScanStatus(Source source, string status);
     Document[] Documents(string[] scope, int offset = 0, int limit = int.MaxValue);

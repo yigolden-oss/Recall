@@ -6,9 +6,11 @@ namespace Recall.Sqlite;
 public sealed partial class Store : IStore, IDisposable
 {
     private readonly SqliteConnection db;
+    public Workspace Home { get; }
 
     public Store(Workspace home, bool writable, Func<(Profile? Profile, string? Warning)>? initial = null)
     {
+        Home = home;
         var empty = !writable && !File.Exists(home.Database);
         db = new SqliteConnection(new SqliteConnectionStringBuilder
         {

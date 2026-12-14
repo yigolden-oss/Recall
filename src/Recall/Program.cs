@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Recall.Core;
 using Recall.Sqlite;
+using Recall.Search;
 
 namespace Recall;
 
@@ -14,6 +15,7 @@ internal static partial class Program
     {
         var root = new RootCommand("Recall — local document search and MCP server") { Json, CollectionCommands() };
         AddDocuments(root);
+        AddSearch(root);
         return await root.Parse(args).InvokeAsync();
     }
 
@@ -62,6 +64,14 @@ internal static partial class Program
         group.Add(list);
         group.Add(info);
         group.Add(remove);
+        var reindex = new Command("reindex", "Rebuild the shared index from stored documents") { name };
+        reindex.SetAction(p => Run(true, store =>
+        {
+            store.Require(p.GetRequiredValue(name));
+            new Indexing(store, new Corpus(store.Home)).Rebuild();
+            return 0;
+        }));
+        group.Add(reindex);
         return group;
     }
 
@@ -73,6 +83,8 @@ internal static partial class Program
             using var writer = write ? home.LockWriter() : null;
             using var store = new Store(home, write);
             var status = action(store);
+            if (write)
+                new Indexing(store, new Corpus(home)).Drain();
             if (write && store.State().Pending != 0)
             {
                 Console.Error.WriteLine("Indexing incomplete.");
@@ -107,4 +119,5 @@ internal static partial class Program
 [JsonSerializable(typeof(Collection[]))]
 [JsonSerializable(typeof(Changes))]
 [JsonSerializable(typeof(Document[]))]
+[JsonSerializable(typeof(SearchResult))]
 internal partial class Output : JsonSerializerContext;
