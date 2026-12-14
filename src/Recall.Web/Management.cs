@@ -18,17 +18,25 @@ internal sealed partial class WorkspaceState
     public bool Busy => Submitting || Operation?.Status == "running" || api.Offline;
     public int DataVersion { get; private set; }
 
-    public async Task Ask(Prompt prompt)
+    public async Task AskAsync(Prompt prompt)
     {
-        if (Busy || Dialog != null || !api.CanManage) return;
+        if (Busy || Dialog != null || !api.CanManage)
+        {
+            return;
+        }
+
         await js.InvokeVoidAsync("recall.rememberFocus");
         Dialog = prompt;
         Notify();
     }
 
-    public async Task Cancel()
+    public async Task CancelAsync()
     {
-        if (Submitting) return;
+        if (Submitting)
+        {
+            return;
+        }
+
         Dialog = null;
         Notify();
         await js.InvokeVoidAsync("recall.focus", (object?)null);
@@ -36,14 +44,22 @@ internal sealed partial class WorkspaceState
 
     public void DismissOperation()
     {
-        if (Operation?.Status == "running") return;
+        if (Operation?.Status == "running")
+        {
+            return;
+        }
+
         Operation = null;
         Notify();
     }
 
-    public async Task Submit(string value)
+    public async Task SubmitAsync(string value)
     {
-        if (Dialog == null || Busy) return;
+        if (Dialog == null || Busy)
+        {
+            return;
+        }
+
         Prompt command = Dialog;
         Submitting = true;
         Notify();
@@ -54,7 +70,7 @@ internal sealed partial class WorkspaceState
             Dialog = null;
             Error = null;
             await js.InvokeVoidAsync("recall.focus", (object?)null);
-            _ = Poll();
+            _ = PollAsync();
         }
         catch (RequestFailed e) when (e.Code is "offline" or "unauthorized")
         {
@@ -68,9 +84,13 @@ internal sealed partial class WorkspaceState
         }
     }
 
-    private async Task Poll()
+    private async Task PollAsync()
     {
-        if (_polling) return;
+        if (_polling)
+        {
+            return;
+        }
+
         _polling = true;
         try
         {
@@ -91,7 +111,7 @@ internal sealed partial class WorkspaceState
                 }
                 OperationView finished = Operation;
                 DataVersion++;
-                await Reload(finished);
+                await ReloadAsync(finished);
                 if (finished.Error == null && finished.Changes == null && Operation == finished)
                 {
                     Operation = null;
@@ -121,7 +141,7 @@ internal sealed partial class WorkspaceState
         }
     }
 
-    public Task NewCollection() => Ask(new("Create collection", "Give this collection a name you can use in the CLI and MCP.",
+    public Task NewCollection() => AskAsync(new("Create collection", "Give this collection a name you can use in the CLI and MCP.",
         "Create collection", name => api.Write("collections", Ui.Json.OperationView,
             JsonContent.Create(new CreateCollection(name), Ui.Json.CreateCollection)),
         Field: "Collection name", Placeholder: "e.g. Project notes"));
@@ -129,7 +149,7 @@ internal sealed partial class WorkspaceState
     public Task Add(bool folder)
     {
         string endpoint = Scope + "/sources";
-        return Ask(new(folder ? "Add folder" : "Add file",
+        return AskAsync(new(folder ? "Add folder" : "Add file",
             folder ? "Import Markdown, text and PDF files from this folder and its subfolders. Preview future changes in Sync." :
             "Choose a Markdown (.md, .markdown), UTF-8 or BOM-marked text (.txt) file, or a PDF with extractable text.",
             folder ? "Add folder" : "Add file", path => api.Write(endpoint, Ui.Json.OperationView,
@@ -141,7 +161,7 @@ internal sealed partial class WorkspaceState
     public Task Modify(DocumentView doc, bool remove)
     {
         string endpoint = $"{Scope}/documents/{doc.DocumentId}{(remove ? "" : "/update")}?revision={doc.Revision}";
-        return Ask(new(remove ? "Remove document?" : "Update from file?",
+        return AskAsync(new(remove ? "Remove document?" : "Update from file?",
             remove ? "Only the stored copy will be removed. The source file stays on disk. Sync can import it again if it belongs to a registered folder."
                 : $"Read this file again and replace revision {doc.Revision} only if it changed. A failed read keeps the stored copy.",
             remove ? "Remove document" : "Update from file",
@@ -158,15 +178,15 @@ internal sealed partial class WorkspaceState
     public Task Reindex()
     {
         string endpoint = Scope + "/reindex";
-        return Ask(new("Rebuild shared index?", "This rebuilds the index for all collections from stored text. The source files can stay offline.",
+        return AskAsync(new("Rebuild shared index?", "This rebuilds the index for all collections from stored text. The source files can stay offline.",
             "Rebuild index", _ => api.Write(endpoint, Ui.Json.OperationView)));
     }
 
     public Task DeleteCollection()
     {
-        var collection = Current!;
+        CollectionView collection = Current!;
         string endpoint = Scope;
-        return Ask(new("Remove collection?", $"This permanently removes {Ui.Count(collection.Documents, "stored document")} and the registered sources. Files on disk stay untouched.",
+        return AskAsync(new("Remove collection?", $"This permanently removes {Ui.Count(collection.Documents, "stored document")} and the registered sources. Files on disk stay untouched.",
             "Remove collection", _ => api.Write(endpoint, Ui.Json.OperationView, delete: true),
             Field: $"Type {collection.Name} to confirm", Danger: true, Expected: collection.Name));
     }

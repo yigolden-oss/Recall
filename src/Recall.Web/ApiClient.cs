@@ -25,23 +25,23 @@ internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
     public bool Offline { get; private set; }
     public event Action? Changed;
 
-    public async Task Connect()
+    public async Task ConnectAsync()
     {
         string? launch = await js.InvokeAsync<string?>("recall.takeLaunch");
-        Access access = await Send("access", ApiJson.Default.Access, bearer: launch ?? _token);
+        Access access = await SendAsync("access", ApiJson.Default.Access, bearer: launch ?? _token);
         _listener ??= DotNetObjectReference.Create(this);
         await js.InvokeVoidAsync("recall.bind", access.WorkspaceId, _listener);
         string? saved = await js.InvokeAsync<string?>("recall.read", "token");
         if (launch == null && _token == null && saved != null)
         {
-            access = await Send("access", ApiJson.Default.Access, bearer: saved);
+            access = await SendAsync("access", ApiJson.Default.Access, bearer: saved);
         }
         _token = access.Mode == "manage" ? launch ?? _token ?? saved : null;
-        Remembered = saved != null && await Remember(_token != null) && _token != null;
+        Remembered = saved != null && await RememberAsync(_token != null) && _token != null;
         Changed?.Invoke();
     }
 
-    public async Task<bool> Remember(bool enabled)
+    public async Task<bool> RememberAsync(bool enabled)
     {
         bool success = await js.InvokeAsync<bool>("recall.save", "token", enabled ? _token : null);
         Remembered = success && enabled;
@@ -57,22 +57,22 @@ internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
         Changed?.Invoke();
     }
 
-    public async Task SignOut()
+    public async Task SignOutAsync()
     {
         Forget();
         await js.InvokeVoidAsync("recall.forget");
     }
 
-    public Task<T> Get<T>(string path, JsonTypeInfo<T> result) => Send(path, result);
+    public Task<T> Get<T>(string path, JsonTypeInfo<T> result) => SendAsync(path, result);
 
     public Task<T> Post<T, TBody>(string path, TBody body, JsonTypeInfo<TBody> input, JsonTypeInfo<T> result)
-        => Send(path, result, HttpMethod.Post, JsonContent.Create(body, input));
+        => SendAsync(path, result, HttpMethod.Post, JsonContent.Create(body, input));
 
     public Task<T> Write<T>(string path, JsonTypeInfo<T> result, HttpContent? content = null, bool delete = false)
-        => Send(path, result, delete ? HttpMethod.Delete : HttpMethod.Post, content,
+        => SendAsync(path, result, delete ? HttpMethod.Delete : HttpMethod.Post, content,
             _token ?? throw new RequestFailed("unauthorized", "Reopen the launch link to manage this workspace."));
 
-    private async Task<T> Send<T>(string path, JsonTypeInfo<T> result, HttpMethod? method = null, HttpContent? content = null, string? bearer = null)
+    private async Task<T> SendAsync<T>(string path, JsonTypeInfo<T> result, HttpMethod? method = null, HttpContent? content = null, string? bearer = null)
     {
         using var request = new HttpRequestMessage(method ?? HttpMethod.Get, "api/" + path) { Content = content };
         request.SetBrowserRequestMode(BrowserRequestMode.SameOrigin);
@@ -92,7 +92,7 @@ internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
             }
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                await SignOut();
+                await SignOutAsync();
             }
             if (!response.IsSuccessStatusCode)
             {

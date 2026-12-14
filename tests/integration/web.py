@@ -341,5 +341,64 @@ class Synchronization(Web):
             self.assertEqual(2, self.api(c)["documents"])
 
 
+class ModelRoutes(Web):
+    def test_catalog(self):
+        with self.serve():
+            data = self.api("/models")
+            self.assertEqual([], data["packages"])
+            self.assertEqual(2, len(data["catalog"]))
+            key = data["catalog"][0]["key"]
+            url = "/models/" + key
+            self.api(url, status=404)
+            self.denied([("POST", "/models/install"), ("POST", "/models/download"), ("POST", url + "/use"), ("DELETE", url)])
+            self.api("/models/download", "POST", {"key": "unknown@1"}, self.token, status=400)
+            self.api("/models/install", "POST", {"path": "./test"}, self.token, status=400)
+            self.api(url + "/use", "POST", token=self.token, status=404)
+            self.assertEqual(data, self.api("/models"))
+
+    @unittest.skipUnless(os.getenv("RECALL_TEST_MODELS"), "requires local model fixtures")
+    def test_lifecycle(self):
+        from models import MODEL, INT8, FP32
+        from pathlib import Path
+        models = Path(os.environ["RECALL_TEST_MODELS"]).resolve() / MODEL
+        c = "/collections/" + self.data("collection", "create", "a")["id"]
+        file = self.cwd / "auth.txt"
+        passage = "Sessions expire after 30 minutes of inactivity. Sign in again to resume your work."
+        file.write_text(passage)
+        self.cli("add", "a", file)
+        file.unlink()
+        with self.serve():
+            url = "/models/" + INT8
+            self.write("/models/install", {"path": str(models / "int8-v1")})
+            self.assertFalse(self.api(url)[0]["active"])
+            self.write(url + "/use")
+            self.assertTrue(self.api("/collections")["hybridAvailable"])
+            self.assertTrue(self.api(url)[0]["active"])
+            self.api(url, "DELETE", token=self.token, status=409)
+            q = "When will I be logged out if I leave my computer?"
+            result = self.api(c + "/search", "POST", {"query": q, "mode": "semantic"})
+            self.assertEqual(passage, result["results"][0]["content"])
+            self.assertEqual(result, self.data("search", "a", q, "--mode", "semantic"))
+            self.assertEqual(result, Server(self, "--collection", "a").call("search", query=q, mode="semantic"))
+            (self.home / "indexes").rename(self.cwd / "saved")
+            self.assertTrue(self.api(c + "/search", "POST", {"query": "sessions"})["incomplete"])
+            self.assertEqual("missing", self.api(url)[0]["indexStatus"])
+            self.write(c + "/reindex")
+            self.assertEqual("hybrid", self.api(c + "/search", "POST", {"query": q})["mode"])
+            active = self.home / "models" / MODEL / "int8-v1"
+            active.rename(self.cwd / "absent")
+            self.assertFalse(self.api("/collections")["hybridAvailable"])
+            self.assertEqual("missing", self.api(url)[0]["source"])
+            self.assertEqual("keyword", self.api(c + "/search", "POST", {"query": "sessions"})["mode"])
+            self.api(c + "/search", "POST", {"query": q, "mode": "semantic"}, status=409)
+            (self.cwd / "absent").rename(active)
+            self.write("/models/install", {"path": str(models / "fp32-v1")})
+            self.assertTrue(self.api(url)[0]["active"])
+            self.write("/models/" + FP32 + "/use")
+            self.write(url, method="DELETE")
+            self.assertEqual(FP32, self.api("/collections")["activeModel"])
+            self.api(url, status=404)
+
+
 if __name__ == "__main__":
     unittest.main()

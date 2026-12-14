@@ -7,14 +7,20 @@ internal static class Download
 {
     private const string BaseUrl = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/";
 
+    // Pinned graph and tokenizer transfer sizes. Listing the catalog must stay offline.
+    internal static readonly IReadOnlyDictionary<string, (string Graph, long Bytes)> Catalog =
+        new Dictionary<string, (string, long)>
+        {
+            ["multilingual-e5-small@int8-v1"] = ("onnx/model_int8.onnx", 118054593 + 17082730),
+            ["multilingual-e5-small@fp32-v1"] = ("onnx/model.onnx", 470268533 + 17082730)
+        };
+
     public static Package Install(Models models, string key)
     {
-        string graph = key switch
+        if (!Catalog.TryGetValue(key, out (string Graph, long Bytes) entry))
         {
-            "multilingual-e5-small@int8-v1" => "onnx/model_int8.onnx",
-            "multilingual-e5-small@fp32-v1" => "onnx/model.onnx",
-            _ => throw new ArgumentException("Catalog revisions: multilingual-e5-small@int8-v1, multilingual-e5-small@fp32-v1.")
-        };
+            throw new ArgumentException($"Catalog revisions: {string.Join(", ", Catalog.Keys)}.");
+        }
         string revision = ModelKey.Parse(key).Revision;
         return models.Stage(stage =>
         {
@@ -22,7 +28,7 @@ internal static class Download
             CopyResource("LICENSE", Path.Combine(stage, "LICENSE"));
             var manifest = Manifest.Read(stage);
             using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-            Fetch(client, graph, Path.Combine(stage, manifest.Graph));
+            Fetch(client, entry.Graph, Path.Combine(stage, manifest.Graph));
             Fetch(client, "tokenizer.json", Path.Combine(stage, manifest.Tokenizer));
         });
     }

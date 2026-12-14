@@ -24,7 +24,7 @@ internal static class Serve
         {
             try
             {
-                await Run(args.GetValue(port), args.GetValue(rotate), cancellation);
+                await RunAsync(args.GetValue(port), args.GetValue(rotate), cancellation);
                 return 0;
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -40,7 +40,7 @@ internal static class Serve
         return command;
     }
 
-    private static async Task Run(int port, bool rotate, CancellationToken cancellation)
+    private static async Task RunAsync(int port, bool rotate, CancellationToken cancellation)
     {
         if (port is < 1 or > 65535)
         {
@@ -49,7 +49,7 @@ internal static class Serve
 
         var site = new Site();
         var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
-        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
             ContentRootPath = AppContext.BaseDirectory,
             EnvironmentName = Environments.Production
@@ -69,7 +69,7 @@ internal static class Serve
         string origin = $"http://{host}";
         var access = new ManagementAccess(home, host, site.ImportMapHash);
         app.UseRouting();
-        app.Use(access.Guard);
+        app.Use(access.GuardAsync);
         app.MapGet("/api/access", (HttpContext context) => TypedResults.Json(
             new Access(access.WorkspaceId, access.Valid(context.Request) ? "manage" : "read-only"), ApiJson.Default.Access)).AllowAnonymous();
         using var readers = new Models(home);

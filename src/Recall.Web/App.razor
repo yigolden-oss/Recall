@@ -17,7 +17,7 @@
     }
     else if (State.Page == "models")
     {
-        <h1>Models</h1>
+        <section class="workspace" @key="State.DataVersion"><ModelsPage /></section>
     }
     else if (State.Current == null)
     {
@@ -52,7 +52,7 @@
         State.Changed += Update;
         Api.Changed += Update;
         Navigation.LocationChanged += LocationChanged;
-        await State.Connect();
+        await State.ConnectAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -67,7 +67,7 @@
 
     void LocationChanged(object? sender, LocationChangedEventArgs args) => _ = InvokeAsync(async () =>
     {
-        await State.Route();
+        await State.RouteAsync();
         await JS.InvokeVoidAsync("recall.focus", ".back-link, h1");
     });
 

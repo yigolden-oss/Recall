@@ -16,7 +16,10 @@ internal static class Ui
         hit.FirstLine == hit.LastLine ? $"Line {hit.FirstLine}" : $"Lines {hit.FirstLine}–{hit.LastLine}";
     public static string ModeName(string mode) => mode switch
     {
-        "semantic" => "Semantic", "hybrid" => "Hybrid", "keyword" => "Keyword", _ => "Auto"
+        "semantic" => "Semantic",
+        "hybrid" => "Hybrid",
+        "keyword" => "Keyword",
+        _ => "Auto"
     };
 }
 
@@ -59,16 +62,19 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
     public void Navigate(string path, bool replace = false) => nav.NavigateTo(path, replace: replace);
     public void Notify() => Changed?.Invoke();
 
-    public async Task Connect()
+    public async Task ConnectAsync()
     {
         try
         {
-            await api.Connect();
+            await api.ConnectAsync();
             string? stored = await js.InvokeAsync<string?>("recall.read", "theme");
             Theme = stored switch { "Dark" => DesignThemeModes.Dark, "Light" => DesignThemeModes.Light, _ => DesignThemeModes.System };
             await js.InvokeVoidAsync("recall.theme", Theme.ToString());
             await Refresh();
-            if (Operation?.Status == "running") _ = Poll();
+            if (Operation?.Status == "running")
+            {
+                _ = PollAsync();
+            }
         }
         catch (RequestFailed e)
         {
@@ -76,7 +82,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         }
     }
 
-    public async Task SetTheme(DesignThemeModes theme)
+    public async Task SetThemeAsync(DesignThemeModes theme)
     {
         Theme = theme;
         await js.InvokeVoidAsync("recall.theme", theme.ToString());
@@ -84,9 +90,9 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         Notify();
     }
 
-    public Task Refresh() => Reload(null);
+    public Task Refresh() => ReloadAsync(null);
 
-    private async Task Reload(OperationView? finished)
+    private async Task ReloadAsync(OperationView? finished)
     {
         int update = ++_refresh;
         try
@@ -104,7 +110,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
             }
             else
             {
-                await Route(finished?.Status == "completed");
+                await RouteAsync(finished?.Status == "completed");
             }
         }
         catch (RequestFailed e)
@@ -113,7 +119,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         }
     }
 
-    public async Task Route(bool afterWrite = false)
+    public async Task RouteAsync(bool afterWrite = false)
     {
         if (Library == null)
         {
@@ -156,7 +162,7 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
         Notify();
     }
 
-    public async Task Copy(string content, string label)
+    public async Task CopyAsync(string content, string label)
     {
         if (await js.InvokeAsync<bool>("recall.copy", content))
         {
@@ -172,10 +178,10 @@ internal sealed partial class WorkspaceState(ApiClient api, NavigationManager na
     {
         Notice = message;
         Notify();
-        _ = ClearNotice(++_notice);
+        _ = ClearNoticeAsync(++_notice);
     }
 
-    private async Task ClearNotice(int id)
+    private async Task ClearNoticeAsync(int id)
     {
         await Task.Delay(3200);
         if (id == _notice)

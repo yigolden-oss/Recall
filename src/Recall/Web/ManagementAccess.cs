@@ -40,7 +40,10 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
                 string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('/', '_').Replace('+', '-');
                 using (var stream = new FileStream(temp, new FileStreamOptions
                 {
-                    Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, UnixCreateMode = Private
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    UnixCreateMode = Private
                 }))
                 {
                     stream.Write(Encoding.ASCII.GetBytes(token));
@@ -68,7 +71,7 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
             && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(header[7..]), Encoding.ASCII.GetBytes(Token));
     }
 
-    public async Task Guard(HttpContext context, RequestDelegate next)
+    public async Task GuardAsync(HttpContext context, RequestDelegate next)
     {
         HttpRequest request = context.Request;
         IHeaderDictionary headers = context.Response.Headers;
@@ -96,7 +99,7 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
         }
         catch (Exception e) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
-            ApiFailure failure = ApiFailure.Describe(e);
+            var failure = ApiFailure.Describe(e);
             await Error(context, failure.Status, failure.Error.Code, failure.Message);
         }
     }

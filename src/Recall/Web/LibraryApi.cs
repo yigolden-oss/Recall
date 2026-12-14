@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Primitives;
 
 using Recall.Core;
 using Recall.Embeddings;
@@ -25,14 +26,15 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
         app.MapGet(DocumentsRoute, Documents).AllowAnonymous();
         app.MapGet(DocumentsRoute + "/{id}", DocumentText).AllowAnonymous();
         app.MapGet(CollectionRoute + "/chunks/{id}", ChunkDetails).AllowAnonymous();
-        app.MapPost(CollectionRoute + "/search", Search).AllowAnonymous();
+        app.MapPost(CollectionRoute + "/search", SearchAsync).AllowAnonymous();
         MapManagement(app);
-        app.MapPost(CollectionRoute + "/sync/preview", Preview).AllowAnonymous();
-        app.MapPost(CollectionRoute + "/sync", Sync);
+        MapModels(app);
+        app.MapPost(CollectionRoute + "/sync/preview", PreviewAsync).AllowAnonymous();
+        app.MapPost(CollectionRoute + "/sync", SyncAsync);
     }
 
-    private static Collection Require(Store store, string collectionId) =>
-        store.Collections().SingleOrDefault(x => x.Id == collectionId) ?? throw ApiFailure.Missing("Collection");
+    private static Collection Require(Store store, string collectionId)
+        => store.Collections().SingleOrDefault(x => x.Id == collectionId) ?? throw ApiFailure.Missing("Collection");
 
     private static CollectionView View(Collection c) => new(c.Id, c.Name, c.Documents, c.Pending, c.IndexStatus,
         [.. c.Sources.Select(s => new SourceView(s.Id, s.Root, s.Folder, s.ScanStatus))]);
@@ -40,15 +42,15 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
     private static string FullPath(Source source, Document document)
         => source.Folder ? Path.Combine(source.Root, document.Path) : source.Root;
 
-    private static DocumentView View(Document d, Source source) =>
-        new(d.DocumentId, d.SourceId, d.Path, FullPath(source, d), d.Title, d.Revision, d.Hash, d.Processing);
+    private static DocumentView View(Document d, Source source)
+        => new(d.DocumentId, d.SourceId, d.Path, FullPath(source, d), d.Title, d.Revision, d.Hash, d.Processing);
 
     private static Hit View(Citation c) => new(c.Collection, c.DocumentId, c.ChunkId, c.Path, c.Revision, c.Heading, c.Page,
         c.FirstLine, c.LastLine, c.Start, c.End, c.Content, c.SourceId);
 
     private static int Number(HttpRequest request, string name, int fallback, int min = 0, int max = int.MaxValue)
     {
-        if (!request.Query.TryGetValue(name, out var value))
+        if (!request.Query.TryGetValue(name, out StringValues value))
         {
             return fallback;
         }
@@ -90,7 +92,7 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
     private IResult Documents(HttpRequest request, string collectionId)
     {
         using var store = new Store(home, false);
-        var sources = Require(store, collectionId).Sources.ToDictionary(s => s.Id);
+        Dictionary<string, Source> sources = Require(store, collectionId).Sources.ToDictionary(s => s.Id);
         int offset = Number(request, "offset", 0);
         int limit = Number(request, "limit", 50, 1, 100);
         (Document[] items, int total) = store.FilteredDocuments(collectionId, request.Query["filter"].ToString(), offset, limit);
@@ -124,9 +126,9 @@ internal sealed partial class LibraryApi(Workspace home, Models readers)
             Json.PassageContext);
     }
 
-    private async Task<IResult> Search(HttpRequest request, string collectionId)
+    private async Task<IResult> SearchAsync(HttpRequest request, string collectionId)
     {
-        SearchRequest input = await ApiFailure.Read(request, Json.SearchRequest);
+        SearchRequest input = await ApiFailure.ReadAsync(request, Json.SearchRequest);
         using var store = new Store(home, false);
         Require(store, collectionId);
         var retrieval = new Retrieval(store, new Corpus(home), readers);

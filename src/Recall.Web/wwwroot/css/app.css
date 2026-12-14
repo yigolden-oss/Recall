@@ -438,3 +438,13 @@ p + .bullet { margin-top: .6em; }
     .totals span { font-size: 11px; }
     .path-row { gap: 10px; }
 }
+
+.model-status { padding-block: 20px; }
+.model-status p, .model p.muted { color: var(--muted); font-size: 13px; padding-top: 5px; }
+.model { border-top: 1px solid var(--rule); padding-top: 18px; }
+.model .metadata, .model .alert, .model .actions { margin-top: 12px; }
+.model h3 { font-size: 15px; }
+.model .metadata dl { max-height: none; }
+.model .metadata dl, .model .metadata code { font-size: 12px; }
+.model .actions { justify-content: flex-start; }
+.model .row-text { min-width: min(180px, 100%); }

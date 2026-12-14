@@ -19,7 +19,7 @@ internal sealed partial class LibraryApi
         using var models = new Models(store.Home);
         var decisions = new List<FileDecision>();
         Changes changes = Program.Ingest(store, models).Sync(collection, true, prune, decisions);
-        var paths = decisions.ToLookup(d => d.SourceId, d =>
+        ILookup<string, PathChange> paths = decisions.ToLookup(d => d.SourceId, d =>
             new PathChange(d.Path, d.Action, d.DocumentId, d.Revision, d.Hash, d.Processing, d.Error));
         SourceReview[] sources = [.. collection.Sources.Where(s => s.Folder)
             .Select(s => new SourceReview(s.Id, s.Root, [.. paths[s.Id].OrderBy(p => p.Path, StringComparer.Ordinal)]))];
@@ -28,9 +28,9 @@ internal sealed partial class LibraryApi
         return review with { Digest = Convert.ToHexStringLower(digest) };
     }
 
-    private async Task<IResult> Preview(HttpRequest request, string collectionId)
+    private async Task<IResult> PreviewAsync(HttpRequest request, string collectionId)
     {
-        PreviewRequest input = await ApiFailure.Read(request, Json.PreviewRequest);
+        PreviewRequest input = await ApiFailure.ReadAsync(request, Json.PreviewRequest);
         if (!_scan.Wait(0))
         {
             throw new ApiFailure(409, "busy", "Another folder preview is running. Try again when it finishes.");
@@ -47,9 +47,9 @@ internal sealed partial class LibraryApi
         }
     }
 
-    private async Task<IResult> Sync(HttpContext context, string collectionId)
+    private async Task<IResult> SyncAsync(HttpContext context, string collectionId)
     {
-        SyncRequest input = await ApiFailure.Read(context.Request, Json.SyncRequest);
+        SyncRequest input = await ApiFailure.ReadAsync(context.Request, Json.SyncRequest);
         if (string.IsNullOrEmpty(input.Digest))
         {
             throw new ArgumentException("Preview the registered folders before applying changes.");

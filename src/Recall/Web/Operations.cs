@@ -25,7 +25,9 @@ internal sealed class WriteContext(Store store, Models models, Action<Func<Opera
 
     public void Imported(Changes changes, Document? document = null) => report(x => x with
     {
-        Changes = Summary(changes), DocumentId = document?.DocumentId, Revision = document?.Revision
+        Changes = Summary(changes),
+        DocumentId = document?.DocumentId,
+        Revision = document?.Revision
     });
 }
 

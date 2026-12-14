@@ -53,7 +53,7 @@
     bool showJson, busy;
     string? message;
 
-    Task Copy() => State.Copy($"{Item.Collection} / {Item.Path} (rev {Item.Revision}, {Reference(Item)}) {Item.Heading}\n{Item.Content}\n[{Item.DocumentId} {Item.ChunkId}]", "Citation");
+    Task Copy() => State.CopyAsync($"{Item.Collection} / {Item.Path} (rev {Item.Revision}, {Reference(Item)}) {Item.Heading}\n{Item.Content}\n[{Item.DocumentId} {Item.ChunkId}]", "Citation");
 
     async Task Expand()
     {

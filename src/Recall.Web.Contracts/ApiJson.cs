@@ -23,4 +23,8 @@ public sealed record ApiError(string Code, string Message);
 [JsonSerializable(typeof(PreviewRequest))]
 [JsonSerializable(typeof(SyncRequest))]
 [JsonSerializable(typeof(SyncReview))]
+[JsonSerializable(typeof(ModelView[]))]
+[JsonSerializable(typeof(ModelCatalog))]
+[JsonSerializable(typeof(InstallModel))]
+[JsonSerializable(typeof(DownloadModel))]
 public partial class ApiJson : JsonSerializerContext;

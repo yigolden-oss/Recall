@@ -1,6 +1,6 @@
 # Recall Web UI implementation plan and record
 
-**Next step** — Finish model management in 11, then validate packaged distributions in 12.
+**Next step** — Package the trimmed browser and native host together and rerun all acceptance checks for 12.
 
 The [web design](web-design.md) extends the [requirements](requirements.md) beyond the initial CLI release. Keep the [CLI](../README.md), stdio MCP server and browser on the same local workspace. The first usable milestone lets a visitor inspect and search stored revisions with the source folder offline. Management follows once access controls and write coordination are tested.
 
@@ -23,7 +23,7 @@ The [web design](web-design.md) extends the [requirements](requirements.md) beyo
 | 08 | Collection management and MCP configuration | 04, 07 | Done |
 | 09 | Document and folder management | 05, 08 | Done |
 | 10 | Sync preview and confirmed application | 09 | Done |
-| 11 | Models and search availability | 06, 08 | Planned |
+| 11 | Models and search availability | 06, 08 | Done |
 | 12 | Distribution and acceptance evidence | 10, 11 | Planned |
 
 ## Milestone 1 — Browse and search offline
@@ -179,3 +179,7 @@ Writes.test_management and Browser.test_writes passed with the Release host and 
 The CLI scanner now optionally reports per-path decisions. Anonymous preview uses a read-only snapshot under a shared lock. The server compares a fresh digest under the writer lock and limits final pruning to approved document IDs even if the filesystem changes during application.
 
 Synchronization.test_preview_apply passed with identical workspace file times and sizes before and after preview, CLI dry-run parity, repeat sync, rename, changed removal set, a skipped symlink, a failed read and a healthy sibling folder. Browser.test_sync verified read-only preview, Cancel focus, 409 recovery, explicit confirmation of two paths, actual removal counts, the revised passage and an empty follow-up preview.
+
+### 2026-12-14 — Step 11 — Done
+
+Added global package management, a local catalog, confirmation for downloads and activation, and missing-model recovery. The web handlers use the same pinned download catalog and installation, activation and removal paths as the CLI. ModelRoutes and Browser.test_model_activation passed with local INT8 and FP32 fixtures. Activation and reindexing used stored text after deleting the source. The semantic paraphrase opened the exact stored range and matched CLI and MCP. Verified missing-package fallback, explicit failure, active removal refusal, switching, inactive removal and cancelling a download without installing anything. Network tracing follows in 12.

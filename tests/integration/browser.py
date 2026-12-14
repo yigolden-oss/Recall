@@ -1,4 +1,6 @@
 """Optional browser checks. Run against a published host with Playwright Chromium."""
+import os
+from pathlib import Path
 from urllib.parse import urlsplit
 import unittest
 
@@ -278,6 +280,48 @@ class Browser(Web):
             expect(page.get_by_text("No changes to apply.")).to_be_visible()
             doc, = self.data("list", "Library")
             self.assertEqual(doc["revision"], 2)
+
+
+    def test_model_catalog(self):
+        with self.serve():
+            page = self.open()
+            page.get_by_text("Explore models").click()
+            expect(page.get_by_text("No models installed")).to_be_visible()
+            page.get_by_role("button", name="Download", exact=True).first.click()
+            expect(page.locator(".prompt-content")).to_contain_text("Hugging Face")
+            page.get_by_text("Cancel", exact=True).click()
+            self.assertEqual([], self.api("/models")["packages"])
+            page.get_by_text("Back to workspace").click()
+            expect(page.get_by_text("Create your first collection")).to_be_visible()
+
+    @unittest.skipUnless(os.getenv("RECALL_TEST_MODELS"), "requires local model fixtures")
+    def test_model_activation(self):
+        from models import MODEL, INT8
+        self.cli("collection", "create", "Library")
+        note = self.cwd / "guide.txt"
+        passage = "Sessions expire after 30 minutes of inactivity. Sign in again to resume your work."
+        note.write_text(passage)
+        self.cli("add", "Library", note)
+        note.unlink()
+        with self.serve():
+            page = self.open()
+            page.locator(".models-link").click()
+            page.get_by_text("Install from folder").click()
+            self.confirm(page, "Install", Path(os.environ["RECALL_TEST_MODELS"]) / MODEL / "int8-v1")
+            expect(page.get_by_text(INT8, exact=True)).to_be_visible(timeout=30000)
+            page.get_by_text("Package details").click()
+            expect(page.get_by_text("Fingerprint")).to_be_visible()
+            page.get_by_text("Activate", exact=True).click()
+            self.confirm(page, "Activate")
+            expect(page.get_by_text("Hybrid search available")).to_be_visible(timeout=30000)
+            expect(page.get_by_role("button", name="Remove", exact=True)).to_have_count(0)
+            page.locator(".tab-row").get_by_text("Search", exact=True).click()
+            page.get_by_role("combobox", name="Mode").select_option("semantic")
+            query = page.get_by_label("Query")
+            query.fill("When will I be logged out if I leave my computer?")
+            query.press("Enter")
+            page.get_by_text("Open document").click(timeout=30000)
+            expect(page.locator("mark")).to_have_text(passage)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@
             <div class="alert" role="alert">@error</div>
         }
         <div class="actions">
-            <button class="button" id="prompt-cancel" @onclick="State.Cancel" disabled="@State.Submitting">Cancel</button>
+            <button class="button" id="prompt-cancel" @onclick="State.CancelAsync" disabled="@State.Submitting">Cancel</button>
             <button class="button @(Command.Danger ? "destructive" : "primary")" @onclick="Submit" disabled="@Disabled">
                 @(State.Submitting ? "Working…" : Command.Confirm)
             </button>
@@ -39,7 +39,7 @@
         try
         {
             error = null;
-            await State.Submit(value ?? "");
+            await State.SubmitAsync(value ?? "");
         }
         catch (RequestFailed ex)
         {
@@ -47,11 +47,11 @@
             stale = ex.Code == "plan_changed";
         }
     }
-    Task Hide(bool hidden) => hidden ? State.Cancel() : Task.CompletedTask;
+    Task Hide(bool hidden) => hidden ? State.CancelAsync() : Task.CompletedTask;
 
     async Task Key(KeyboardEventArgs e)
     {
-        if (e.Key == "Escape") await State.Cancel();
+        if (e.Key == "Escape") await State.CancelAsync();
     }
     async Task Enter(KeyboardEventArgs e)
     {

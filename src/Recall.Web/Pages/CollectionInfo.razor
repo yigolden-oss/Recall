@@ -19,7 +19,7 @@
                         <h2>@Current.Name</h2>
                         <code class="muted">@Current.Id</code>
                     </div>
-                    <button class="icon" aria-label="Copy collection ID" title="Copy collection ID" @onclick="@(() => State.Copy(Current.Id, "Collection ID"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
+                    <button class="icon" aria-label="Copy collection ID" title="Copy collection ID" @onclick="@(() => State.CopyAsync(Current.Id, "Collection ID"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
                 </div>
                 <div class="metrics">
                     <div><span>Documents</span><strong>@Current.Documents</strong></div>
@@ -93,7 +93,7 @@
             <div class="config">
                 <div class="row spaced">
                     <strong>Client configuration</strong>
-                    <button class="inline-link" @onclick="@(() => State.Copy(Configuration, "Configuration"))"><Glyph Value="@(new I.Copy())" Size="16px" />Copy</button>
+                    <button class="inline-link" @onclick="@(() => State.CopyAsync(Configuration, "Configuration"))"><Glyph Value="@(new I.Copy())" Size="16px" />Copy</button>
                 </div>
                 <pre tabindex="0">@Configuration</pre>
             </div>

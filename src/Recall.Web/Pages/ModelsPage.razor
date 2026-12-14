@@ -1,0 +1,177 @@
+<div class="page-head">
+    <h1 tabindex="-1">Models <span class="count">All collections</span></h1>
+    <div class="actions">
+        <button class="icon" title="Refresh packages" aria-label="Refresh packages" @onclick="Refresh" disabled="@loading"><Glyph Value="@(new I.ArrowClockwise())" /></button>
+        @if (Api.CanManage)
+        {
+            <button class="button primary" disabled="@State.Busy" @onclick="Install"><Glyph Value="@(new I.FolderAdd())" Size="18px" /> Install from folder</button>
+        }
+    </div>
+</div>
+@if (State.Current == null)
+{
+    <a href="/" class="inline-link"><Glyph Value="@(new I.ArrowLeft())" Size="16px" />Back to workspace</a>
+}
+@if (loading)
+{
+    <div class="empty" role="status"><FluentProgressRing />Checking local packages…</div>
+}
+else if (catalog != null)
+{
+    <div class="scroll stack">
+        <section class="panel card row model-status">
+            <span class="tile"><Glyph Value="@(new I.Cube())" Size="26px" /></span>
+            <div class="row-text">
+                <h2>@(State.Library!.HybridAvailable ? "Hybrid search available" : "Keyword search")</h2>
+                @if (State.Library.HybridAvailable)
+                {
+                    <p>Auto combines keyword and semantic matches using @State.Library.ActiveModel.</p>
+                }
+                else if (State.Library.ActiveModel == null)
+                {
+                    <p>Install and activate an embedding model to add semantic and hybrid search.</p>
+                }
+                else
+                {
+                    <p>@State.Library.Reason</p>
+                }
+            </div>
+            @if (State.Library.IndexStatus != "ready" && State.Current != null)
+            {
+                <a class="inline-link" href="@State.Link("info")">Check index <Glyph Value="@(new I.ArrowRight())" Size="16px" /></a>
+            }
+        </section>
+        <div class="info-grid">
+            <section class="panel card">
+                <div class="row"><h2>Local packages</h2><span class="count">@catalog.Packages.Count(m => m.Source != "missing")</span></div>
+                @if (catalog.Packages.Length == 0)
+                {
+                    <div class="empty">
+                        <div class="symbol"><Glyph Value="@(new I.Box())" Size="34px" /></div>
+                        <h3>No models installed</h3>
+                        <p>Use a trusted local package or choose a revision from the catalog. Search stays offline with either option.</p>
+                    </div>
+                }
+                @foreach (ModelView model in catalog.Packages.OrderByDescending(m => m.Active))
+                {
+                    <div class="model" @key="model">
+                        <div class="row spaced">
+                            <h3>@model.Key</h3>
+                            @if (model.Active)
+                            {
+                                <span class="badge @(!model.Compatible ? "issue" : null)">@(model.Compatible ? "Active" : "Unavailable")</span>
+                            }
+                        </div>
+                        <p class="muted">@Source(model.Source) · @(model.Dimensions?.ToString() ?? "Unknown") dimensions</p>
+                        @if (!model.Compatible)
+                        {
+                            <p class="alert">@model.Validation Keyword search is still available.</p>
+                        }
+                        <details class="metadata">
+                            <summary>Package details<Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
+                            <dl>
+                                <dt>Validation</dt><dd>@model.Validation</dd>
+                                <dt>Compatible</dt><dd>@(model.Compatible ? "Yes" : "No")</dd>
+                                <dt>Index</dt><dd>@model.IndexStatus</dd>
+                                <dt>Directory</dt><dd>@(model.Directory ?? "Not found")</dd>
+                                <dt>Adapter</dt><dd>@(model.Adapter ?? "Unknown")</dd>
+                                <dt>Token limit</dt><dd>@(model.TokenLimit?.ToString() ?? "Unknown")</dd>
+                                <dt>Fingerprint</dt><dd><code>@model.Fingerprint</code></dd>
+                            </dl>
+                        </details>
+                        @if (Api.CanManage && !model.Active)
+                        {
+                            <div class="actions">
+                                @if (model.Source == "user")
+                                {
+                                    <button class="button danger" @onclick="@(() => Remove(model))" disabled="@State.Busy">Remove</button>
+                                }
+                                @if (model.Compatible)
+                                {
+                                    <button class="button" @onclick="@(() => Activate(model))" disabled="@State.Busy">Activate</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+            <section class="panel card">
+                <h2>Download catalog</h2>
+                <p>Only a confirmed download connects to the internet. Installing a package leaves the active model unchanged.</p>
+                @foreach (var item in catalog.Catalog)
+                {
+                    bool installed = catalog.Packages.Any(m => m.Source != "missing" && m.Key == item.Key && m.Compatible);
+                    <div class="model">
+                        <div class="row spaced">
+                            <div class="row-text">
+                                <h3>@item.Key.Split('@')[0]</h3>
+                                <p class="muted">@item.Key.Split('@')[1] · @Size(item)</p>
+                            </div>
+                            @if (installed)
+                            {
+                                <span class="badge"><Glyph Value="@(new I.Checkmark())" Size="16px" />Installed</span>
+                            }
+                            else if (Api.CanManage)
+                            {
+                                <button class="button" disabled="@State.Busy" @onclick="@(() => Download(item))"><Glyph Value="@(new I.ArrowDownload())" Size="17px" /> Download</button>
+                            }
+                        </div>
+                    </div>
+                }
+                <p class="hint">Both revisions run on the CPU. INT8 has a smaller memory footprint. FP32 uses full-precision weights.</p>
+                @if (!Api.CanManage)
+                {
+                    <p class="hint">Use the launch link from <code>recall serve</code> for management access.</p>
+                }
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    ModelCatalog? catalog;
+    bool loading;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    async Task Refresh()
+    {
+        await State.Refresh();
+        await Load();
+    }
+
+    async Task Load()
+    {
+        loading = true;
+        try
+        {
+            catalog = await Api.Get("models", Json.ModelCatalog);
+        }
+        catch (RequestFailed e)
+        {
+            State.Report(e.Message);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    static string Source(string source) => source switch { "user" => "User package", "bundled" => "Bundled", _ => "Missing" };
+    static string Size(CatalogItem item) => $"{item.Bytes / 1_000_000d:N0} MB";
+
+    Task Install() => State.AskAsync(new("Install from folder", "Use a trusted local directory containing the manifest, ONNX graph, tokenizer and license. This validates the package without activating it.",
+        "Install", path => Api.Write("models/install", Json.OperationView, JsonContent.Create(new InstallModel(path), Json.InstallModel)),
+        Field: "Absolute package directory", Placeholder: "/home/alex/models/int8-v1"));
+
+    Task Download(CatalogItem item) => State.AskAsync(new("Download model?",
+        $"Connect to Hugging Face to download {Size(item)} and verify the package locally? This will not activate the model.",
+        "Download", _ => Api.Write("models/download", Json.OperationView, JsonContent.Create(new DownloadModel(item.Key), Json.DownloadModel)),
+        Detail: item.Key));
+
+    Task Activate(ModelView model) => State.AskAsync(new("Activate model?", "Rebuild the index for all collections from stored text. Make sure you have room for both index generations. The current selection stays active until the rebuild succeeds.",
+        "Activate", _ => Api.Write($"models/{Uri.EscapeDataString(model.Key)}/use", Json.OperationView), Detail: model.Key));
+
+    Task Remove(ModelView model) => State.AskAsync(new("Remove model?", "Delete this inactive user package from the workspace. Documents and the active index stay in place.",
+        "Remove model", _ => Api.Write($"models/{Uri.EscapeDataString(model.Key)}", Json.OperationView, delete: true), Detail: model.Key, Danger: true));
+}

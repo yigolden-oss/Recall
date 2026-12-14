@@ -32,7 +32,7 @@
                         <Glyph Value="@(plain ? (Icon)new I.BookOpen() : new I.Code())" Size="18px" />
                     </button>
                 }
-                <button class="icon copy-path" aria-label="Copy source path" title="Copy source path" @onclick="@(() => State.Copy(doc.FullPath, "Path"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
+                <button class="icon copy-path" aria-label="Copy source path" title="Copy source path" @onclick="@(() => State.CopyAsync(doc.FullPath, "Path"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
             </div>
         </div>
         <div class="read-scroll" tabindex="0" aria-label="Stored document text">

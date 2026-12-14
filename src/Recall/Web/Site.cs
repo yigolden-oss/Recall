@@ -3,13 +3,14 @@ using System.Text;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 
 namespace Recall.Web;
 
 // Resolve only packaged names. No part of a request is passed to a filesystem API.
 internal sealed class Site
 {
-    private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _files = [with(StringComparer.Ordinal)];
 
     public string ImportMapHash { get; }
 
@@ -30,25 +31,25 @@ internal sealed class Site
         }
 
         // The SDK emits an inline import map for fingerprinted runtime modules.
-        const string marker = """<script type="importmap">""";
+        const string Marker = """<script type="importmap">""";
         string html = File.ReadAllText(_files["/index.html"]).ReplaceLineEndings("\n");
-        int start = html.IndexOf(marker, StringComparison.Ordinal);
+        int start = html.IndexOf(Marker, StringComparison.Ordinal);
         int end = html.IndexOf("</script>", Math.Max(0, start), StringComparison.Ordinal);
-        if (start < 0 || end < start + marker.Length)
+        if (start < 0 || end < start + Marker.Length)
         {
             throw new InvalidDataException("Missing import map. Republish the Recall web assets.");
         }
-        string map = html[(start + marker.Length)..end];
+        string map = html[(start + Marker.Length)..end];
         ImportMapHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(map)));
     }
 
-    public void Map(WebApplication app) => app.MapFallback("/{**path}", Respond).AllowAnonymous();
+    public void Map(WebApplication app) => app.MapFallback("/{**path}", RespondAsync).AllowAnonymous();
 
     private static bool Navigation(string path) => path.TrimEnd('/').Split('/') is
         [""] or ["", "models"] or ["", "collections", _, "documents" or "search" or "sync" or "info"]
         or ["", "collections", _, "documents", _];
 
-    private async Task Respond(HttpContext context)
+    private async Task RespondAsync(HttpContext context)
     {
         HttpRequest request = context.Request;
         string path = request.Path.Value ?? "/";
@@ -83,7 +84,7 @@ internal sealed class Site
                 ? "public, max-age=31536000, immutable" : "no-cache";
         }
         response.Headers.Vary = "Accept-Encoding";
-        foreach (var encoding in request.GetTypedHeaders().AcceptEncoding.OrderByDescending(e => e.Quality ?? 1))
+        foreach (StringWithQualityHeaderValue? encoding in request.GetTypedHeaders().AcceptEncoding.OrderByDescending(e => e.Quality ?? 1))
         {
             if (encoding.Quality == 0 || encoding.Value.Value is not ("br" or "gzip"))
             {

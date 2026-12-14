@@ -33,7 +33,7 @@
                 <span>@(Api.Offline ? "Server unavailable. Check that recall serve is still running." : State.Error)</span>
                 @if (Api.Offline || State.Library == null)
                 {
-                    <FluentButton OnClick="State.Connect">Reconnect</FluentButton>
+                    <FluentButton OnClick="State.ConnectAsync">Reconnect</FluentButton>
                 }
                 else
                 {

@@ -15,7 +15,7 @@
         <div class="theme" role="group" aria-label="Color theme">
             @foreach (var mode in new[] { DesignThemeModes.System, DesignThemeModes.Light, DesignThemeModes.Dark })
             {
-                <button aria-pressed="@(State.Theme == mode ? "true" : "false")" @onclick="@(() => State.SetTheme(mode))">
+                <button aria-pressed="@(State.Theme == mode ? "true" : "false")" @onclick="@(() => State.SetThemeAsync(mode))">
                     <Glyph Value="@ThemeIcon(mode)" Size="16px" /> @mode
                 </button>
             }
@@ -26,7 +26,7 @@
             <div class="pop-title">Management access</div>
             <label class="check"><input type="checkbox" checked="@Api.Remembered" @onchange="ToggleRemember" /> Remember on this browser</label>
             <p class="muted">Only save access on a trusted device. Other apps using this local port could read a saved token.</p>
-            <button class="choice" data-dismiss @onclick="Api.SignOut"><Glyph Value="@(new I.SignOut())" Size="18px" />Forget token</button>
+            <button class="choice" data-dismiss @onclick="Api.SignOutAsync"><Glyph Value="@(new I.SignOut())" Size="18px" />Forget token</button>
         }
         else
         {
@@ -46,7 +46,7 @@
 
     async Task ToggleRemember(ChangeEventArgs args)
     {
-        if (!await Api.Remember(args.Value is true))
+        if (!await Api.RememberAsync(args.Value is true))
         {
             State.Report("Browser storage is unavailable. Access will last for this tab only.");
         }

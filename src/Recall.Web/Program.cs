@@ -15,7 +15,7 @@ builder.Services.AddScoped<Browser>();
 builder.Services.AddScoped<ApiClient>();
 builder.Services.AddScoped<WorkspaceState>();
 builder.Services.AddFluentUIComponents();
-var host = builder.Build();
+WebAssemblyHost host = builder.Build();
 InteropJson.GetOptions((JSRuntime)host.Services.GetRequiredService<IJSRuntime>())
     .TypeInfoResolverChain.Add(InteropJson.Default);
 await host.RunAsync();

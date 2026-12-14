@@ -17,17 +17,17 @@ internal sealed partial class LibraryApi
     private void MapManagement(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/operations/{id}", _writes.Status).AllowAnonymous();
-        app.MapPost("/api/collections", Create);
+        app.MapPost("/api/collections", CreateAsync);
         app.MapDelete(CollectionRoute, Delete);
         app.MapPost(CollectionRoute + "/reindex", Reindex);
-        app.MapPost(CollectionRoute + "/sources", Import);
+        app.MapPost(CollectionRoute + "/sources", ImportAsync);
         app.MapPost(DocumentsRoute + "/{id}/update", Update);
         app.MapDelete(DocumentsRoute + "/{id}", Remove);
     }
 
-    private async Task<IResult> Create(HttpRequest body, HttpResponse response)
+    private async Task<IResult> CreateAsync(HttpRequest body, HttpResponse response)
     {
-        CreateCollection request = await ApiFailure.Read(body, Json.CreateCollection);
+        CreateCollection request = await ApiFailure.ReadAsync(body, Json.CreateCollection);
         return _writes.Start(response, store =>
         {
             store.ValidateName(request.Name);
@@ -58,9 +58,9 @@ internal sealed partial class LibraryApi
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     }
 
-    private async Task<IResult> Import(HttpContext context, string collectionId)
+    private async Task<IResult> ImportAsync(HttpContext context, string collectionId)
     {
-        AddSource input = await ApiFailure.Read(context.Request, Json.AddSource);
+        AddSource input = await ApiFailure.ReadAsync(context.Request, Json.AddSource);
         string path = Absolute(input.Path);
         return _writes.Start(context.Response, store =>
         {

@@ -28,7 +28,7 @@ internal sealed class ApiFailure(int status, string code, string message) : Exce
         _ => new(500, "request_failed", "Recall could not complete the request. Refresh and check workspace status.")
     };
 
-    public static async Task<T> Read<T>(HttpRequest request, JsonTypeInfo<T> metadata) where T : class
+    public static async Task<T> ReadAsync<T>(HttpRequest request, JsonTypeInfo<T> metadata) where T : class
     {
         if (!request.HasJsonContentType())
         {
