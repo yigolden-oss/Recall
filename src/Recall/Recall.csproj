@@ -8,6 +8,8 @@
   <ItemGroup>
     <EmbeddedResource Include="../../catalog/*" LogicalName="catalog/%(Filename)%(Extension)" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Recall.Web/Recall.Web.csproj" ReferenceOutputAssembly="false"
+                      BuildReference="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="../Recall.Web.Contracts/Recall.Web.Contracts.csproj" />
     <ProjectReference Include="../Recall.Core/Recall.Core.csproj" />
     <ProjectReference Include="../Recall.Sqlite/Recall.Sqlite.csproj" />
@@ -17,6 +19,22 @@
     <PackageReference Include="System.CommandLine" Version="3.0.1" />
     <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
   </ItemGroup>
+  <!-- Publish the browser app separately so it never inherits the native host's RID or output directory. -->
+  <Target Name="EmbedWebAssets" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <WebPublishDir>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)browser/</WebPublishDir>
+    </PropertyGroup>
+    <MSBuild Projects="../Recall.Web/Recall.Web.csproj" Targets="Publish"
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishAot;PublishUrl;OutputPath"
+             Properties="Configuration=$(Configuration);PublishDir=$(WebPublishDir)" />
+    <Error Condition="!Exists('$(WebPublishDir)wwwroot/index.html')" Text="The browser publish did not produce index.html." />
+    <ItemGroup>
+      <_WebAsset Include="$(WebPublishDir)wwwroot/**/*" />
+      <EmbeddedResource Include="@(_WebAsset)" WithCulture="false">
+        <LogicalName>web/$([System.String]::Copy('%(_WebAsset.RecursiveDir)').Replace('\', '/'))%(_WebAsset.Filename)%(_WebAsset.Extension)</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
   <!-- The default PreserveNewest can retain a different, telemetry-enabled native
        runtime after downgrades. Always deploy the assets chosen by restore. -->
   <Target Name="CopySelectedNativeLibraries" BeforeTargets="_ComputeResolvedFilesToPublishTypes">

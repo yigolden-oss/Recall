@@ -14,27 +14,24 @@ internal sealed class Site
 
     public string ImportMapHash { get; }
 
-    public Site(string home)
+    private static Stream Open(string name) => typeof(Site).Assembly.GetManifestResourceStream(name)
+        ?? throw new InvalidDataException($"Missing embedded asset {name}.");
+
+    public Site()
     {
-        string root = Path.Combine(AppContext.BaseDirectory, "web");
-        string relative = Path.GetRelativePath(root, home);
-        if (relative != ".." && !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+        foreach (string name in typeof(Site).Assembly.GetManifestResourceNames())
         {
-            throw new ArgumentException("Choose a RECALL_HOME outside the web asset directory.");
-        }
-        if (Directory.Exists(root) && new DirectoryInfo(root).LinkTarget == null)
-        {
-            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-            foreach (string file in Directory.EnumerateFiles(root, "*", options))
+            if (!name.StartsWith("web/", StringComparison.Ordinal))
             {
-                string path = "/" + Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
-                string asset = Path.GetExtension(path) is ".br" or ".gz" ? path[..^3] : path;
-                if (asset is "/index.html" or "/bootstrap.js" or "/Recall.Web.styles.css" or "/css/app.css" or "/recall.svg" or "/library.svg" ||
-                    ((asset.StartsWith("/_framework/", StringComparison.Ordinal) || asset.StartsWith("/_content/", StringComparison.Ordinal))
-                     && Path.GetExtension(asset) is ".wasm" or ".dat" or ".js" or ".css" or ".map" or ".json"))
-                {
-                    _files.Add(path, file);
-                }
+                continue;
+            }
+            string path = name["web".Length..];
+            string asset = Path.GetExtension(path) is ".br" or ".gz" ? path[..^3] : path;
+            if (asset is "/index.html" or "/bootstrap.js" or "/Recall.Web.styles.css" or "/css/app.css" or "/recall.svg" or "/library.svg" ||
+                ((asset.StartsWith("/_framework/", StringComparison.Ordinal) || asset.StartsWith("/_content/", StringComparison.Ordinal))
+                 && Path.GetExtension(asset) is ".wasm" or ".dat" or ".js" or ".css" or ".map" or ".json"))
+            {
+                _files.Add(path, name);
             }
         }
         string[] required = ["/index.html", "/bootstrap.js", "/css/app.css", "/Recall.Web.styles.css", "/_framework/blazor.webassembly.js",
@@ -42,12 +39,13 @@ internal sealed class Site
         if (required.Any(path => !_files.ContainsKey(path)) ||
             !_files.Keys.Any(path => path.StartsWith("/_framework/Recall.Web.") && path.EndsWith(".wasm")))
         {
-            throw new FileNotFoundException("Missing web assets. Install the complete web/ directory beside recall.");
+            throw new InvalidDataException("Missing embedded web assets. Rebuild Recall.");
         }
 
         // The SDK emits an inline import map for fingerprinted runtime modules.
         const string Marker = """<script type="importmap">""";
-        string html = File.ReadAllText(_files["/index.html"]).ReplaceLineEndings("\n");
+        using var reader = new StreamReader(Open(_files["/index.html"]));
+        string html = reader.ReadToEnd().ReplaceLineEndings("\n");
         int start = html.IndexOf(Marker, StringComparison.Ordinal);
         int end = html.IndexOf("</script>", Math.Max(0, start), StringComparison.Ordinal);
         if (start < 0 || end < start + Marker.Length)
@@ -115,10 +113,11 @@ internal sealed class Site
                 break;
             }
         }
-        response.ContentLength = new FileInfo(file).Length;
+        using Stream stream = Open(file);
+        response.ContentLength = stream.Length;
         if (HttpMethods.IsGet(request.Method))
         {
-            await response.SendFileAsync(file, context.RequestAborted);
+            await stream.CopyToAsync(response.Body, context.RequestAborted);
         }
     }
 }

@@ -37,6 +37,9 @@ def notices(stage):
     shutil.copytree(ROOT / "licenses", licenses)
     for name in sorted(packages):
         package = next(f / name.lower() for f in folders if (f / name.lower()).exists())
+        if name.startswith("Microsoft.FluentUI.AspNetCore.Components/"):
+            for notice in (package / "staticwebassets").glob("*.LEGAL.txt"):
+                shutil.copyfile(notice, licenses / notice.name)
         for file in package.iterdir():
             if file.name.lower().startswith(("license", "licence", "thirdparty", "third-party")):
                 shutil.copyfile(file, licenses / (name.split("/")[0] + "-" + file.name))
@@ -73,10 +76,6 @@ def main():
         for name in FILES:
             shutil.copyfile(source / name, stage / name)
             (stage / name).chmod(0o755 if name == "recall" else 0o644)
-        web = source / "web"
-        if not (web / "index.html").is_file() or not (web / "_framework/blazor.webassembly.js").is_file():
-            raise SystemExit("Missing web assets. Run scripts/publish.sh before packaging.")
-        shutil.copytree(web, stage / "web")
         notices(stage)
         bundle(stage, work, args.model, args.default)
         archive = OUT / ("recall-" + RID + ("-models" if args.model else "") + ".tar.gz")

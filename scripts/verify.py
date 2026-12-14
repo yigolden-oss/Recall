@@ -24,10 +24,11 @@ def installed(name):
         with tarfile.open(archive) as tar:
             tar.extractall(work, filter="data")
         install = work / "recall"
+        if (install / "web").exists():
+            raise SystemExit(f"Unexpected external web assets in {name}")
         for asset in ["recall", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/packages.txt",
-                      "licenses/FluentUI.txt", "web/index.html", "web/bootstrap.js", "web/Recall.Web.styles.css",
-                      "web/_framework/blazor.webassembly.js",
-                      "web/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.lib.module.js"]:
+                      "licenses/FluentUI.txt",
+                      "licenses/Microsoft.FluentUI.AspNetCore.Components.lib.module.js.LEGAL.txt"]:
             if not (install / asset).is_file():
                 raise SystemExit(f"Missing {asset} in {name}")
         try:

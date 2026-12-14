@@ -4,7 +4,7 @@ Recall stores documents locally. Browse and search in a [web workspace](#open-th
 
 ## Quick start
 
-Extract the Linux x64 archive and keep the executable, four shared libraries and `web/` directory together. Put that directory on `PATH` or use the full path to `recall`. The NativeAOT executable runs as a standard user with embedded SQLite. No .NET installation or database service is needed on the target machine.
+Extract the Linux x64 archive and keep the executable and four shared libraries together. Put that directory on `PATH` or use the full path to `recall`. The NativeAOT executable runs as a standard user with embedded SQLite. No .NET installation or database service is needed on the target machine.
 
 ```sh
 mkdir -p manuals
@@ -44,7 +44,7 @@ Opening the address without the launch token gives read-only access unless this 
 
 **Remember on this browser** saves the token for this workspace in browser storage. A different service later using the same origin could read it. **Forget token** clears saved access and signs out other open tabs on that origin. After a port change, reopen the private link. If a link leaks, restart with `recall serve --rotate-token` to invalidate it.
 
-On Linux, `management.token` in the Recall home must be a private file with mode `0600`. Keep the home outside `web/` and remove group and other write access. The server requires Unix file permissions. If assets are missing, restore the complete `web/` directory from the same build. Other commands run independently.
+On Linux, `management.token` in the Recall home must be a private file with mode `0600`. Remove group and other write access to the Recall home. The server requires Unix file permissions.
 
 The CLI and web workspace share a single writer. If another write is running, let it finish before trying again. After a disconnect, use **Reconnect** to check progress. Operation history lives in memory for up to 30 minutes and keeps the latest 64 operations. After a restart or lost response, check the refreshed collection or model status before repeating a change. The browser never automatically retries a write.
 
@@ -131,7 +131,7 @@ python3 tests/integration/mcp.py
 python3 tests/integration/recovery.py
 ```
 
-The publish script trims the standalone Blazor WebAssembly app and stages it under `web/` beside the NativeAOT host in `artifacts/linux-x64`. Run `artifacts/linux-x64/recall serve` to try the result. Packaging creates `artifacts/recall-linux-x64.tar.gz` and its SHA-256 file. To include models, pass repeated `--model /path/to/revision` arguments to the packaging script. Use `--default multilingual-e5-small@int8-v1` to select that bundled revision on first use.
+Building the CLI publishes the Blazor WebAssembly app and embeds its assets in the CLI. `recall serve` streams them directly from the executable. Rebuild the CLI after changing the web app. Run `artifacts/linux-x64/recall serve` to try the result. Packaging creates `artifacts/recall-linux-x64.tar.gz` and its SHA-256 file. To include models, pass repeated `--model /path/to/revision` arguments to the packaging script. Use `--default multilingual-e5-small@int8-v1` to select that bundled revision on first use.
 
 See the [web design](docs/web-design.md), [implementation record](docs/web-implemention-record.md), [release validation](docs/release-validation.md) and example manifests in `catalog/`. Set `RECALL_TEST_MODELS` to the directory containing `multilingual-e5-small/{int8-v1,fp32-v1}` to enable the model tests.
 

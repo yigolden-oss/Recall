@@ -1,11 +1,11 @@
 """Exercise the published web host on loopback with disposable workspaces."""
 from contextlib import contextmanager
+import gzip
 import http.client
 import json
 import os
 import re
 import signal
-import shutil
 import sqlite3
 import socket
 import subprocess
@@ -280,17 +280,6 @@ class Hosting(Web):
                 self.assertFalse(self.api("/collections")["collections"])
 
     def test_startup(self):
-        copy = self.cwd / "install"
-        copy.mkdir()
-        for asset in BIN.parent.iterdir():
-            if asset == BIN or asset.suffix == ".so":
-                shutil.copy2(asset, copy)
-        proc = subprocess.run([copy / "recall", "serve"], capture_output=True, timeout=5, env=self.env)
-        self.assertNotEqual(0, proc.returncode)
-        self.assertIn(b"web/", proc.stderr)
-        self.assertNotIn(b"token", proc.stdout)
-        subprocess.run([copy / "recall", "collection", "list"], check=True, env=self.env, timeout=5)
-
         processes = []
         try:
             for port in [free_port(), free_port()]:
@@ -318,22 +307,29 @@ class Hosting(Web):
             self.assertNotIn(self.token.encode(), page)
             for path in ("/collections/a/documents/b", "/collections/a/search", "/models"):
                 self.assertEqual(page, self.request(path)[1])
-            for path in ("/api/missing", "/missing", "/_framework/absent.js", "/../recall", "/management.token"):
+            for path in ("/api/missing", "/missing", "/_framework/absent.js", "/../recall", "/management.token",
+                         "/catalog/int8-v1.json", "/bootstrap.js.gz", "/bootstrap.js.br"):
                 self.request(path, status=404)
             headers, _ = self.request("/_framework/blazor.webassembly.js", headers={"Accept-Encoding": "gzip, deflate, br"})
             self.assertEqual("br", headers["Content-Encoding"])
             self.assertEqual("text/javascript", headers["Content-Type"])
             self.assertNotIn("immutable", headers["Cache-Control"])
-            wasm = next((BIN.parent / "web" / "_framework").glob("Recall.Web.??????????.wasm"))
-            resource = "/_framework/" + wasm.name
+            runtime = re.search(rb"_framework/dotnet\.\w{10}\.js", page).group().decode()
+            manifest = self.request("/" + runtime)[1]
+            wasm = re.search(rb"Recall\.Web\.\w{10}\.wasm", manifest).group().decode()
+            resource = "/_framework/" + wasm
             headers, compressed = self.request(resource, headers={"Accept-Encoding": "br;q=0.2, GZip"})
             self.assertEqual("gzip", headers["Content-Encoding"])
             self.assertEqual("application/wasm", headers["Content-Type"])
             self.assertIn("immutable", headers["Cache-Control"])
-            self.assertLess(len(compressed), wasm.stat().st_size)
             headers, content = self.request(resource, headers={"Accept-Encoding": "br;q=0,gzip;q=0"})
             self.assertIsNone(headers["Content-Encoding"])
-            self.assertEqual(wasm.stat().st_size, len(content))
+            self.assertLess(len(compressed), len(content))
+            self.assertEqual(gzip.decompress(compressed), content)
+            self.assertTrue(content.startswith(b"\0asm"))
+            headers, body = self.request(resource, "HEAD")
+            self.assertEqual(int(headers["Content-Length"]), len(content))
+            self.assertEqual(body, b"")
 
 
 class Reads(Web):

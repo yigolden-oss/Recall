@@ -78,7 +78,7 @@ internal static class Serve
         }
 
         var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
-        var site = new Site(home.Home);
+        var site = new Site();
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
             ContentRootPath = AppContext.BaseDirectory,

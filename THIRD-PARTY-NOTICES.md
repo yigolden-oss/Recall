@@ -3,7 +3,7 @@
 Recall is distributed under the MIT license in LICENSE. The release archive includes dependency versions in licenses/packages.txt and the license texts listed below.
 
 * The .NET runtime, Microsoft.Data.Sqlite, Microsoft.Extensions components, CommunityToolkit.DocumentExtraction.PdfPig, System.CommandLine and System.Numerics.Tensors use the MIT license. Copyright Microsoft Corporation, .NET Foundation and contributors. See the included .NET runtime and Tensors license and third-party notice files.
-* ASP.NET Core, Blazor and the browser WebAssembly runtime use the MIT license. See the packaged runtime licenses and notices. Fluent UI Blazor and its Icons package use the MIT license in licenses/FluentUI.txt. The bundled Fluent web component notices are under web/_content/Microsoft.FluentUI.AspNetCore.Components/.
+* ASP.NET Core, Blazor and the browser WebAssembly runtime use the MIT license. See the packaged runtime licenses and notices. Fluent UI Blazor and its Icons package use the MIT license in licenses/FluentUI.txt. The bundled Fluent web component notices are in licenses/Microsoft.FluentUI.AspNetCore.Components.lib.module.js.LEGAL.txt.
 * ONNX Runtime and its managed bindings use the MIT license. Copyright Microsoft Corporation. See the included Microsoft.ML.OnnxRuntime license and ThirdPartyNotices files.
 * SQLite is public domain. See the SQLite license file.
 * Markdig uses BSD-2-Clause. See licenses/Markdig.txt.
