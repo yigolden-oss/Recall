@@ -4,6 +4,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Recall.Core;
 using Recall.Search;
+using Recall.Embeddings;
 using Recall.Sqlite;
 
 namespace Recall;
@@ -21,7 +22,8 @@ internal static class Mcp
             {
                 var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
                 using var store = new Store(home, false);
-                var session = new Session(store, new Retrieval(store, new Corpus(home)), p.GetValue(collection) ?? [], p.GetValue(all));
+                using var models = new Models(home);
+                var session = new Session(store, new Retrieval(store, new Corpus(home), models), p.GetValue(collection) ?? [], p.GetValue(all));
                 var options = new McpServerOptions
                 {
                     ServerInfo = new() { Name = "recall", Version = "1.0.0" },

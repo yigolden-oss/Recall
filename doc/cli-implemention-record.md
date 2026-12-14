@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 11. Integrate exact cosine and reciprocal rank fusion, then calibrate thresholds.
+**Next step** — 12. Package linux-x64 and complete release validation.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -22,8 +22,8 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 08 | Local embedding profile and discovery | 02, 03 | Done |
 | 09 | Model installation and removal | 08 | Done |
 | 10 | Vector indexing and model activation | 05, 08 | Done |
-| 11 | Semantic and hybrid retrieval | 07, 10 | In progress |
-| 12 | Packaging and release validation | 06, 09, 11 | Planned |
+| 11 | Semantic and hybrid retrieval | 07, 10 | Done |
+| 12 | Packaging and release validation | 06, 09, 11 | In progress |
 
 ## Milestone 1 — Offline keyword workflow
 
@@ -184,3 +184,7 @@ Added pinned HTTPS catalog download, staged offline install, digest and inferenc
 ### 2026-12-14 — Step 10 — Done
 
 Added bundled default selection for a new database, batched incremental embeddings, connection-private staged rechunking, separate LeanCorpus generations, coverage and profile validation, transactional publication and deferred retirement. dotnet test passed 9 portable tests (3 opt-in model tests skipped in this invocation). GenerationTests forced inference cancellation and a simulated disk-full SQLite trigger during publication, then checked rollback, old leases, two collections and successful selection. RECALL_TEST_MODELS=/tmp/recall-ref python3 tests/integration/models.py ModelTests.test_switch passed with disconnected sources, real INT8 then FP32, simultaneous MCP keyword queries, unchanged sync, incremental update, missing and restored packages.
+
+### 2026-12-14 — Step 11 — Done
+
+Integrated exact Float32 vector search with LeanCorpus HNSW disabled, prefiltering, semantic minimum, defaults and explicit errors. Both paths refill stale and tied candidates before stable rank fusion. RankingTests passed with 105 closer out-of-scope vectors, a sub-threshold record, >100 tied hits, deletion and fallback. Reference calibration on tests/benchmark/corpus.py chose 0.795 INT8 and 0.780 FP32 (largest unrelated maxima 0.7914 and 0.7788). Published CLI and MCP agree on the benchmark query for each mode. Hybrid recall@10 was 12/12 for each export. Unrelated queries still produced false positives. See step 12 for the final measurements.

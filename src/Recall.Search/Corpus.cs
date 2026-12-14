@@ -103,10 +103,26 @@ public sealed class Corpus(Workspace home) : IIndex
         var scoped = new BooleanQuery.Builder();
         scoped.Add(new TermInSetQuery("collection", scope) { Boost = 0 }, Occur.Must);
         scoped.Add(words.Build(), Occur.Must);
+        return Search(generation, scoped.Build(), take);
+    }
+
+    public Candidate[] Semantic(string generation, string[] scope, float[] vector, int take)
+    {
+        // HNSW is disabled at write time. LeanCorpus scans the unquantized vectors
+        // with this prefilter, and scores them by cosine similarity.
+        var query = new VectorQuery("embedding", vector, take, filter: new TermInSetQuery("collection", scope));
+        return Search(generation, query, take);
+    }
+
+    private Candidate[] Search(string generation, Query query, int take)
+    {
         using var directory = new MMapDirectory(Folder(generation));
         using var reader = new IndexSearcher(directory);
-        var hits = reader.Search(scoped.Build(), take);
-        return hits.ScoreDocs.Select(hit => new Candidate(reader.GetStoredFields(hit.DocId)["chunk"][0], hit.Score)).ToArray();
+        var hits = reader.Search(query, take);
+        if (hits.IsPartial)
+            throw new IOException("Partial index response. Retry the search.");
+        var fields = new HashSet<string> { "chunk" };
+        return hits.ScoreDocs.Select(hit => new Candidate(reader.GetStoredFields(hit.DocId, fields)["chunk"][0], hit.Score)).ToArray();
     }
 
     private sealed class Terms : ISpanTokenSink

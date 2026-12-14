@@ -23,10 +23,11 @@ public interface IIndex
     IDisposable Pin(string generation);
     void Commit(string generation, IEnumerable<Replacement> changes, bool fresh, int expected);
     Candidate[] Keyword(string generation, string[] scope, string query, int take);
+    Candidate[] Semantic(string generation, string[] scope, float[] vector, int take);
     void RetireExcept(string generation);
 }
 
-public sealed class Retrieval(IStore store, IIndex index)
+public sealed class Retrieval(IStore store, IIndex index, IModels? models = null)
 {
     public SearchResult Search(string[] scope, string query, string? mode = null, int limit = 10)
     {
@@ -36,39 +37,19 @@ public sealed class Retrieval(IStore store, IIndex index)
             throw new ArgumentException("Limit must be between 1 and 1000.");
         if (mode is not (null or "keyword" or "semantic" or "hybrid"))
             throw new ArgumentException("Choose keyword, semantic or hybrid.");
-        const string reason = "No embedding model selected. Install a package and run recall model use <id>@<revision>.";
-        if (mode is "semantic" or "hybrid")
-            throw new InvalidOperationException(reason);
         for (int attempt = 0; attempt < 3; attempt++)
         {
             var state = store.State();
-            if (!index.Exists(state.Generation))
-            {
-                if (state != store.State())
-                    continue;
-                bool missing = state.Pending != 0 || store.ChunkCount() > 0;
-                return new("keyword", [], missing ? "Index unavailable. Run recall collection reindex <name>." : mode == null ? reason : null, missing);
-            }
             try
             {
-                using var lease = index.Pin(state.Generation);
-                if (store.State().Generation != state.Generation)
+                bool exists = index.Exists(state.Generation);
+                using var lease = exists ? index.Pin(state.Generation) : null;
+                if (state != store.State())
                     continue;
-                var results = new List<Citation>();
-                int take = Math.Max(50, limit);
-                while (scope.Length > 0)
-                {
-                    var hits = index.Keyword(state.Generation, scope, query, take);
-                    var valid = store.Citations(scope, hits.Select(x => x.ChunkId).ToArray()).ToDictionary(x => x.ChunkId);
-                    results = hits.OrderByDescending(x => x.Score).ThenBy(x => x.ChunkId, StringComparer.Ordinal)
-                        .DistinctBy(x => x.ChunkId).Where(x => valid.ContainsKey(x.ChunkId)).Take(limit).Select(x => valid[x.ChunkId]).ToList();
-                    if (hits.Length < take || results.Count >= limit)
-                        break;
-                    take = checked(take * 2);
-                }
-                var after = store.State();
-                if (after.Generation == state.Generation)
-                    return new("keyword", [.. results], mode == null ? reason : null, after.Pending > 0);
+                bool missing = !exists && store.ChunkCount() > 0;
+                var result = SearchGeneration(state, scope, query, mode, limit, exists, missing);
+                if (store.State().Generation == state.Generation)
+                    return result;
             }
             catch (IOException) when (store.State().Generation != state.Generation)
             {
@@ -76,5 +57,79 @@ public sealed class Retrieval(IStore store, IIndex index)
             }
         }
         throw new IOException("Index changed repeatedly. Retry the query.");
+    }
+
+    private SearchResult SearchGeneration(IndexState state, string[] scope, string query, string? requested, int limit, bool exists, bool missing)
+    {
+        bool incomplete = missing || state.Pending != 0;
+        float[]? vector = null;
+        float threshold = 0;
+        string? reason = null;
+        if (incomplete)
+            reason = "Indexing incomplete. Run recall collection reindex <name>.";
+        else if (requested != "keyword")
+        {
+            if (state.Profile == null)
+                reason = (state.Warning ?? "No embedding model selected.") + " Install a package and run recall model use <id>@<revision>.";
+            else
+            {
+                try
+                {
+                    var encoder = models?.Resolve(state.Profile) ?? throw new InvalidOperationException("Missing model provider.");
+                    vector = encoder.Query(query);
+                    threshold = encoder.MinimumSimilarity;
+                }
+                catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+                {
+                    reason = $"{e.Message} Restore {state.Profile.Key} or run recall model use <id>@<revision>.";
+                }
+            }
+        }
+        if (vector == null && requested is "semantic" or "hybrid")
+            throw new InvalidOperationException(reason);
+
+        string mode = vector == null ? "keyword" : requested ?? "hybrid";
+        if (scope.Length == 0 || !exists)
+            return new(mode, [], reason, incomplete);
+        int count = mode == "hybrid" ? Math.Max(50, limit) : limit;
+        var words = mode == "semantic" ? [] : Eligible(scope, n => index.Keyword(state.Generation, scope, query, n), count);
+        var vectors = vector == null ? [] : Eligible(scope, n => index.Semantic(state.Generation, scope, vector, n), count, threshold);
+        IEnumerable<string> ranked = mode switch
+        {
+            "keyword" => words,
+            "semantic" => vectors,
+            _ => Fuse(words, vectors)
+        };
+        var ids = ranked.Take(limit).ToArray();
+        var valid = store.Citations(scope, ids).ToDictionary(c => c.ChunkId);
+        return new(mode, ids.Where(valid.ContainsKey).Select(id => valid[id]).ToArray(), reason, incomplete || store.State().Pending > 0);
+    }
+
+    private string[] Eligible(string[] scope, Func<int, Candidate[]> retrieve, int count, double minimum = double.NegativeInfinity)
+    {
+        // Fetch through the entire boundary tie so IDs, not internal segment order,
+        // decide which equal-scoring passages survive a rebuild.
+        int take = count + 1;
+        while (true)
+        {
+            var hits = retrieve(take);
+            var ranked = hits.Where(h => h.Score >= minimum).OrderByDescending(h => h.Score)
+                .ThenBy(h => h.ChunkId, StringComparer.Ordinal).DistinctBy(h => h.ChunkId).ToArray();
+            var valid = store.Citations(scope, ranked.Select(x => x.ChunkId).ToArray()).Select(x => x.ChunkId).ToHashSet();
+            var selected = ranked.Where(h => valid.Contains(h.ChunkId)).Take(count).ToArray();
+            if (hits.Length < take || hits.Min(h => h.Score) < minimum ||
+                (selected.Length == count && selected[^1].Score > hits.Min(h => h.Score)))
+                return selected.Select(x => x.ChunkId).ToArray();
+            take = checked(take * 2);
+        }
+    }
+
+    public static IEnumerable<string> Fuse(string[] keyword, string[] semantic)
+    {
+        var scores = new Dictionary<string, double>();
+        foreach (var path in new[] { keyword, semantic })
+            for (int i = 0; i < path.Length; i++)
+                scores[path[i]] = scores.GetValueOrDefault(path[i]) + 1d / (60 + i + 1);
+        return scores.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key);
     }
 }

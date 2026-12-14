@@ -10,7 +10,8 @@ public sealed class E5 : IEncoder, IDisposable
     private readonly Tokenizer tokenizer;
     private readonly InferenceSession session;
     public Profile Profile { get; }
-    public float MinimumSimilarity => 0.8f;
+    // See tests/benchmark/calibrate.py for the labeled calibration set.
+    public float MinimumSimilarity => manifest.GraphSha256 == "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff" ? 0.780f : 0.795f;
 
     internal E5(string directory, Manifest manifest)
     {

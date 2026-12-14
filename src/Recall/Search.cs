@@ -13,9 +13,9 @@ internal static partial class Program
         var mode = new Option<string>("--mode") { Description = "keyword, semantic or hybrid" };
         var limit = new Option<int>("--limit") { DefaultValueFactory = _ => 10, Description = "Maximum results (1–1000)" };
         var search = new Command("search", "Search stored documents offline") { name, query, mode, limit };
-        search.SetAction(p => Run(false, store =>
+        search.SetAction(p => Run(false, (store, models) =>
         {
-            var service = new Retrieval(store, new Corpus(store.Home));
+            var service = new Retrieval(store, new Corpus(store.Home), models);
             var result = service.Search([store.Require(p.GetRequiredValue(name)).Id],
                 p.GetRequiredValue(query), p.GetValue(mode), p.GetValue(limit));
             if (p.GetValue(Json))
