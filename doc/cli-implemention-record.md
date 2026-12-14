@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 12. Package linux-x64 and complete release validation.
+**Next step** — 05. Report and recover a missing shared generation, then repeat release validation.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -16,7 +16,7 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 02 | Shared storage and collections | 01 | Done |
 | 03 | Extraction and chunking | 01 | Done |
 | 04 | Document commands and durable changes | 02, 03 | Done |
-| 05 | Keyword search and index recovery | 04 | Done |
+| 05 | Keyword search and index recovery | 04 | In progress |
 | 06 | Folder synchronization | 05 | Done |
 | 07 | Read-only MCP session | 05 | Done |
 | 08 | Local embedding profile and discovery | 02, 03 | Done |
@@ -208,3 +208,11 @@ The published multilingual PDF test located 中文测试 but missed 中文. Swit
 ### 2026-12-14 — Steps 11–12 — In progress
 
 The first full archive verifier passed all ten integration tests and 17 empty network traces. At 0.795 INT8 and 0.780 FP32 the 16-question held-out set produced 12/12 hybrid recall@10 for each, but one and two false positives respectively among four unrelated queries. Expanded the independent calibration set to 24 targets and 30 unrelated queries. Maximizing the mean of target recall@10 and unrelated rejection on a 0.005 grid favors 0.800 INT8 and 0.795 FP32. Retest the cutoff changes and direct file loading for the two pinned, self-contained exports against the baseline peaks of 674416 and 1643080 KiB.
+
+### 2026-12-14 — Step 03 — In progress
+
+During release review the complete packaged suite passed, including 17 empty traces and semantic requests concurrent with the INT8 to FP32 switch. Two additional manual checks found gaps. StreamReader BOM detection tolerated damaged UTF-8, UTF-16 and UTF-32 input and replaced the previous document. Moving the generation directory aside caused search to signal incomplete indexing while an unchanged sync still exited successfully. Add strict decoders, report a missing shared index in the status commands and recover it from SQLite on the next write. Then rebuild both archives and rerun validation.
+
+### 2026-12-14 — Step 03 — Done
+
+Changed decoding to check the longest BOM first and reject malformed UTF-8, UTF-16 and UTF-32, and advanced the extraction version. A first storage test had unintentionally reimported another still-present file. Isolated the update test and added a separate two-file sync test. All 13 portable .NET tests passed, including valid and truncated inputs for all five encodings. Three model checks are deferred to the full run. The new sync regression reproduced the failure on the previous Debug CLI. After dotnet build, python3 tests/integration/cli.py CliTests.test_sync passed. A failed BOM-marked edit preserves both the stored version and the missing sibling under --prune.

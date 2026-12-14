@@ -19,7 +19,29 @@ namespace Recall.Extraction;
 
 public sealed class Extractor : IExtractor
 {
-    public string Version => "v1-markdig1.6-pdfpig-preview1";
+    public string Version => "v2-markdig1.6-pdfpig-preview1";
+
+    // StreamReader changes to a replacement decoder when it detects a byte-order
+    // mark. A truncated edit must fail rather than replace the stored revision.
+    private static readonly Encoding Utf8 = new UTF8Encoding(true, true);
+    private static readonly Encoding[] Encodings =
+    [
+        new UTF32Encoding(false, true, true), new UTF32Encoding(true, true, true),
+        new UnicodeEncoding(false, true, true), new UnicodeEncoding(true, true, true), Utf8
+    ];
+
+    private static string Decode(ReadOnlySpan<byte> bytes)
+    {
+        // UTF-32LE starts with the UTF-16LE preamble, so test longer marks first.
+        foreach (Encoding encoding in Encodings)
+        {
+            if (bytes.StartsWith(encoding.Preamble))
+            {
+                return encoding.GetString(bytes[encoding.Preamble.Length..]);
+            }
+        }
+        return Utf8.GetString(bytes);
+    }
 
     public bool Supports(string path) => Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".txt" or ".pdf";
 
@@ -31,14 +53,13 @@ public sealed class Extractor : IExtractor
         }
 
         string extension = Path.GetExtension(path).ToLowerInvariant();
-        using var stream = new MemoryStream(bytes, writable: false);
         if (extension == ".pdf")
         {
+            using var stream = new MemoryStream(bytes, writable: false);
             return ReadPdf(stream, Path.GetFileName(path));
         }
 
-        using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
-        string text = reader.ReadToEnd();
+        string text = Decode(bytes);
         if (text.Contains('\0'))
         {
             throw new InvalidDataException("Unexpected NUL character in text.");

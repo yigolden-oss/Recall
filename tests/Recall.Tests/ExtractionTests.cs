@@ -33,6 +33,19 @@ public class ExtractionTests
     }
 
     [TestMethod]
+    public void DetectsByteOrderMarksWithoutReplacingMalformedText()
+    {
+        const string Original = "Café 海 🌊";
+        Encoding[] encodings = [Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32, new UTF32Encoding(true, true)];
+        foreach (Encoding encoding in encodings)
+        {
+            byte[] input = [.. encoding.Preamble, .. encoding.GetBytes(Original)];
+            Assert.AreEqual(Original, _extractor.Read("file.txt", input).Text);
+            Assert.Throws<DecoderFallbackException>(() => _extractor.Read("file.md", input[..^1]));
+        }
+    }
+
+    [TestMethod]
     public void ReproducibleMarkdownRanges()
     {
         string markdown = "# Root\r\nIntro\r\n\r\n## 例\r\n```csharp\n" + string.Concat(Enumerable.Repeat("🦀 long code;\n", 500)) + "```\n";

@@ -41,6 +41,9 @@ public class StorageTests
             store.RemoveDocument(a.Id, docs[1].DocumentId);
             File.WriteAllBytes(one, [0xff]);
             Assert.AreEqual(1, ingest.Update(a, one).Failed);
+            File.WriteAllBytes(one, [0xef, 0xbb, 0xbf, 0xff]);
+            Assert.AreEqual(1, ingest.Update(a, one).Failed);
+            Assert.AreEqual(changed, store.Documents([a.Id]).Single());
             using var db = new SqliteConnection($"Data Source={home.Database};Pooling=false");
             db.Open();
             using SqliteCommand command = db.CreateCommand();

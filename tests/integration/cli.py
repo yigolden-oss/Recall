@@ -86,6 +86,11 @@ class CliTests(Cli):
         self.assertEqual(2, self.data("sync", "work")["unchanged"])
         self.assertEqual(previous, self.data("list", "work"))
         self.assertTrue((a / "four.txt").exists())
+        (a / "four.txt").unlink()
+        (a / "one.txt").write_bytes(b"\xef\xbb\xbftruncated\xc3")
+        self.cli("sync", "work", "--prune", ok=False)
+        self.assertEqual(previous, self.data("list", "work"))
+        self.assertEqual("revised", self.data("search", "work", "revised")["results"][0]["content"])
 
     def test_collections(self):
         self.assertEqual([], self.data("collection", "list"))
