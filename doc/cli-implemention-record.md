@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 12. Republish both distributions and complete the packaged tests and benchmarks.
+**Next step** — All 12 CLI steps are complete on Linux x64. See [release validation](release-validation.md) for the tested scope and limitations.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -23,7 +23,7 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 09 | Model installation and removal | 08 | Done |
 | 10 | Vector indexing and model activation | 05, 08 | Done |
 | 11 | Semantic and hybrid retrieval | 07, 10 | Done |
-| 12 | Packaging and release validation | 06, 09, 11 | In progress |
+| 12 | Packaging and release validation | 06, 09, 11 | Done |
 
 ## Milestone 1 — Offline keyword workflow
 
@@ -220,3 +220,15 @@ Changed decoding to check the longest BOM first and reject malformed UTF-8, UTF-
 ### 2026-12-14 — Step 05 — Done
 
 When a generation is absent but SQLite contains passages, collection and model status report the missing index. Queries and dry runs do no repair. A normal write or explicit reindex can restore it without a source connection, as detailed in the [design](cli-design.md#storage-and-synchronization-details). Debug build passed. The new Recovery.test_missing_index test removed the source and moved the index, checked CLI and MCP status, and verified unchanged sync restored the identical citation to the live server. ModelTests.test_switch passed with real INT8 reindex, keyword and semantic queries during FP32 activation, and agreement with fresh CLI results on both sides of the switch.
+
+### 2026-12-14 — Step 11 — Done
+
+Reran the 16-query benchmark against the final NativeAOT archive after calibrating at 0.800 INT8 and 0.795 FP32. Keyword recall@10 was 8/12, hybrid was 11/12 for each revision. Both missed the Japanese meeting-room question. INT8 returned one false positive among four unrelated queries. FP32 rejected all four. Direct graph loading reduced peak memory to 547.8 and 1158.8 MiB, respectively. Selected INT8 for the optional archive based on these [retrieval measurements](release-validation.md#retrieval-measurements).
+
+### 2026-12-14 — Step 12 — Done
+
+Release formatting, build, all 16 .NET tests with both model fixtures, and scripts/publish.sh linux-x64 passed without warnings or skipped tests. Created the standard archive and the optional INT8-default archive with scripts/package.py. SHA-256 checks passed. Both archives contained the same executable, libraries and notices. The bundled distribution returned a hybrid citation after source removal.
+
+Ran python3 scripts/verify.py --benchmark --bundle on the final packages. All 12 initial process tests, bundle verification, network monitoring and all five benchmark combinations passed. Reran the packaged smoke suite with the new concurrent writer test, bringing the total to 13 distinct passing process tests. Repeated the writer test five more times. Twelve overlapping CLI imports of six files produced exactly six revision-one documents visible to MCP. Both normal and socket-disabled network checks had zero network calls across 17 traced process trees. A separate network-disabled model download failed with staging empty and stored data still searchable.
+
+Linux x64 is ready for the first CLI release. Other platforms remain untested. See the [release validation report](release-validation.md) for reproduction, checksums, measurements, early failures and limitations, the [design details](cli-design.md#first-release-implementation-details) for decisions and the [user guide](../README.md) for commands. The Web UI and OCR remain outside this release.

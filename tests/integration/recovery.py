@@ -1,4 +1,5 @@
 """Linux cross-process WAL/index boundaries and sustained sync."""
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 from pathlib import Path
@@ -64,6 +65,25 @@ class Recovery(Cli):
         docs.rename(self.cwd / "offline")
         self.cli("collection", "reindex", "a")
         self.assertEqual(hits, self.data("search", "a", "newrevision")["results"])
+
+    def test_concurrent_writers(self):
+        self.cli("collection", "create", "a")
+        server = Server(self, "--collection", "a")
+        paths = [self.cwd / f"file{i}.txt" for i in range(6)]
+        for path in paths:
+            path.write_text("Moonstone " + path.stem)
+
+        # Competing processes register the same sources in a different order.
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            changes = list(pool.map(lambda p: self.data("add", "a", p), [*paths, *reversed(paths)]))
+        self.assertEqual(len(paths), sum(c["added"] for c in changes))
+        self.assertEqual(len(paths), sum(c["unchanged"] for c in changes))
+        documents = self.data("list", "a")
+        self.assertEqual(sorted(p.name for p in paths), [d["path"] for d in documents])
+        self.assertTrue(all(d["revision"] == 1 for d in documents))
+        reply = server.call("search", query="Moonstone")
+        self.assertFalse(reply["incomplete"])
+        self.assertCountEqual([d["documentId"] for d in documents], [h["documentId"] for h in reply["results"]])
 
     def test_missing_index(self):
         self.cli("collection", "create", "a")

@@ -1,0 +1,108 @@
+"""Verify packaged Linux distributions in temporary read-only installations."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def installed(name):
+    archive = ROOT / "artifacts" / name
+    with archive.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != archive.with_name(name + ".sha256").read_text().split()[0]:
+            raise SystemExit(f"Archive checksum mismatch for {name}")
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        with tarfile.open(archive) as tar:
+            tar.extractall(work, filter="data")
+        install = work / "recall"
+        for asset in ["recall", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/packages.txt"]:
+            if not (install / asset).is_file():
+                raise SystemExit(f"Missing {asset} in {name}")
+        try:
+            for p in install.rglob("*"):
+                p.chmod(p.stat().st_mode & ~0o222)
+            install.chmod(0o555)
+            yield install
+        finally:
+            install.chmod(0o755)
+            for p in install.rglob("*"):
+                if p.is_dir():
+                    p.chmod(0o755)
+
+
+def verify_bundle():
+    with installed("recall-linux-x64-models.tar.gz") as install:
+        work = install.parent
+        env = dict(os.environ, RECALL_HOME=str(work / "user"))
+
+        def cli(*args):
+            data = subprocess.check_output([install / "recall", *args, "--json"], env=env, cwd=work, timeout=90)
+            return json.loads(data)
+
+        cli("collection", "create", "wiki")
+        models = cli("model", "list")
+        if not models or any(m["source"] != "bundled" or not m["compatible"] for m in models):
+            raise SystemExit("Expected valid bundled models")
+        for model in models:
+            if not (Path(model["directory"]) / "LICENSE").stat().st_size:
+                raise SystemExit("Missing model license")
+        default = install / "models/default.json"
+        selected = [m["key"] for m in models if m["active"]]
+        if default.exists():
+            key = json.loads(default.read_text())
+            if selected != [key["id"] + "@" + key["revision"]]:
+                raise SystemExit("First use did not select the bundled default")
+        elif selected:
+            raise SystemExit("Unexpected initial model selection")
+        else:
+            cli("model", "use", models[0]["key"])
+
+        text = "Sessions expire after 30 minutes of inactivity."
+        file = work / "guide.txt"
+        file.write_text(text)
+        cli("add", "wiki", file.name)
+        file.unlink()
+        reply = cli("search", "wiki", "How long are sessions?")
+        if reply["mode"] != "hybrid" or not reply["results"] or reply["results"][0]["content"] != text:
+            raise SystemExit(f"Unexpected offline hybrid response {reply}")
+        print("Verified bundled model selection and offline hybrid search.", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true", help="Include real model, upgrade and strace checks")
+    parser.add_argument("--benchmark", action="store_true", help="Benchmark all three profiles after the full checks")
+    parser.add_argument("--bundle", action="store_true", help="Also verify the optional archive containing local models")
+    args = parser.parse_args()
+    full = args.full or args.benchmark
+    if full and not os.environ.get("RECALL_TEST_MODELS"):
+        parser.error("set RECALL_TEST_MODELS to the parent of multilingual-e5-small containing both catalog revisions")
+    if args.bundle:
+        verify_bundle()
+    with installed("recall-linux-x64.tar.gz") as install:
+        env = dict(os.environ, RECALL_BIN=str(install / "recall"))
+        if full:
+            env["RECALL_TEST_MODELS"] = str(Path(env["RECALL_TEST_MODELS"]).resolve())
+        cases = ["cli", "mcp", "recovery"]
+        if full:
+            cases += ["models", "distribution", "offline"]
+        for test in cases:
+            subprocess.run([sys.executable, ROOT / "tests/integration" / (test + ".py"), "-v"],
+                           env=env, cwd=install.parent, check=True)
+        if args.benchmark:
+            for revision in ["keyword", "int8-v1", "fp32-v1"]:
+                subprocess.run([sys.executable, ROOT / "tests/benchmark/run.py", revision],
+                               env=env, cwd=install.parent, check=True)
+
+
+if __name__ == "__main__":
+    main()

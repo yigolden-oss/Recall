@@ -211,3 +211,25 @@ Example hybrid search response with one PDF passage
 - Exercise one, several and all collections. Put the nearest 100 vectors outside the allowed scope and verify that the best eligible passage still appears. Test direct ID lookups and collection deletion during a session.
 - Interrupt writes between SQLite and LeanCorpus commits and during model replacement. Verify idempotent recovery, cross-process reader refresh, no stale deletions and no comparisons across embedding profiles.
 - Benchmark keyword, semantic and hybrid retrieval on exact identifiers, paraphrases, cross-language questions and unrelated queries. Record recall at 10, ranking quality, cold start, warm p95 latency, peak memory, index size and ingestion throughput. Use these results to tune chunking, candidate counts and similarity thresholds.
+
+## First release implementation details
+
+The validated distribution target is Linux x64. The standard archive starts in keyword mode. The optional model archive can declare a default. [Release validation](release-validation.md) records the measurements and supported test environment.
+
+### Storage and synchronization details
+
+- Paths inside registered folders use forward slashes. Individual file sources store the full source path and cite the basename. The source ID distinguishes different roots containing the same relative path. A nested symbolic link makes the scan incomplete and disables pruning for that source.
+- The source text, stored sections and passage boundaries use UTF-16 units with an exclusive end. Citations use one-based inclusive line or page numbers. The preview local PdfPig provider passed NativeAOT checks. The initial version applies overlap inside long blocks and limits heading input to 128 tokens while retaining the original heading for citations.
+- A per-home file lock serializes management writes. A preview uses a read-only snapshot and skips all queue work. Readers lease the current generation, reopen its committed searcher per request and validate live chunk IDs and revisions against SQLite. Reindex validates the named collection and rebuilds the shared generation. Collection and model status also report a missing shared index. The next management write rebuilds it from SQLite even when no document has changed. Queries and previews leave it untouched.
+- LeanCorpus 4.1 applies queued term deletions to records added in the same commit. Incremental indexing commits deletions first and replacements second while holding the same exclusive generation lease. The pending operations survive both commits until coverage is verified. The final commit publishes background merges before closing a short-lived writer. Search uses lowercase normalization, English stop words and overlapping bigrams for Chinese ideographs.
+- Model activation stages document processing versions and changed chunks in connection-local SQLite tables. The replacement generation is built in a new directory. The transaction copies staged chunks and publishes the new pointer, profile and sequence together. A later publication retries retirement of generations still pinned by readers.
+
+### Model package contract
+
+The catalog manifests for [INT8](../catalog/int8-v1.json) and [FP32](../catalog/fp32-v1.json) are complete examples. Both reference the same XLM-R tokenizer. A package uses a flat directory containing manifest.json, the named graph and tokenizer, and a nonempty LICENSE. Use ASCII alphanumeric IDs and revisions with optional internal dots, dashes and underscores. A model key is the ID and revision separated by @. Paths must be simple filenames. Linked assets are rejected. The adapter supports a token output with mean pooling, or a rank-two sentence output with pooling set to pooled. The fingerprint covers normalized settings, digests and adapter version. Local packages must come from a trusted source.
+
+The pinned Linux ONNX Runtime has no 1DS client. Changing it requires repeating network monitoring of long-lived MCP sessions. A short CLI process alone is insufficient. The runtime API still disables telemetry before creating inference sessions.
+
+### Request limits
+
+A query accepts 1–8192 UTF-16 units, with a 512-token budget including special tokens and prefix when embedding. The result limit is 1–1000. MCP list_documents pages contain at most 100 documents. get_document returns up to 32768 UTF-16 units, and get_chunk accepts up to ten neighbors per side. JSON uses camelCase fields. The CLI supports --json on data-returning commands and --yes for confirmed collection removal.
