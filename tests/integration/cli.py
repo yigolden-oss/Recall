@@ -10,6 +10,47 @@ BIN = Path(os.getenv("RECALL_BIN", "src/Recall/bin/Debug/net11.0/recall")).resol
 
 
 class Cli(unittest.TestCase):
+    def test_sync(self):
+        self.cli("collection", "create", "work")
+        a, b = self.cwd / "a", self.cwd / "b"
+        a.mkdir()
+        b.mkdir()
+        (a / "one.txt").write_text("yellow submarine")
+        (a / "two.txt").write_text("other")
+        (b / "three.md").write_text("# Old\nmissing")
+        for root in [a, b]:
+            self.cli("add", "work", root)
+        (a / "one.txt").write_text("revised")
+        (a / "two.txt").rename(a / "four.txt")
+        (b / "three.md").unlink()
+        (b / "bad.txt").write_bytes(b"\xff\x80")
+
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in self.home.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        preview = self.cli("sync", "work", "--prune", "--dry-run", ok=False)
+        self.assertIn("bad.txt", preview)
+        self.assertEqual(before, snapshot())
+        self.assertIn("yellow submarine", self.cli("search", "work", "yellow"))
+        self.cli("sync", "work", "--prune", ok=False)
+        docs = self.data("list", "work")
+        self.assertEqual(["four.txt", "one.txt", "three.md"], [x["path"] for x in docs])
+        self.assertEqual(2, docs[1]["revision"])
+        b.rename(self.cwd / "offline")
+        self.cli("sync", "work", "--prune", ok=False)
+        self.assertEqual(docs, self.data("list", "work"))
+        (self.cwd / "offline").rename(b)
+        (b / "bad.txt").unlink()
+        self.assertEqual(1, self.data("sync", "work")["missing"])
+        self.assertEqual(1, self.data("sync", "work", "--prune")["removed"])
+        self.cli("remove", "work", docs[0]["documentId"])
+        self.assertEqual(1, self.data("sync", "work")["added"])
+        previous = self.data("list", "work")
+        self.assertEqual(2, self.data("sync", "work")["unchanged"])
+        self.assertEqual(previous, self.data("list", "work"))
+        self.assertTrue((a / "four.txt").exists())
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)

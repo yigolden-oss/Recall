@@ -8,13 +8,24 @@ public sealed partial class Store : IStore, IDisposable
     private readonly SqliteConnection db;
     public Workspace Home { get; }
 
-    public Store(Workspace home, bool writable, Func<(Profile? Profile, string? Warning)>? initial = null)
+    public Store(Workspace home, bool writable, Func<(Profile? Profile, string? Warning)>? initial = null, bool snapshot = false)
     {
         Home = home;
         var empty = !writable && !File.Exists(home.Database);
+        // ReadOnly alone creates a WAL and shared-memory file. Only use immutable
+        // while the caller excludes writers and there are no unapplied WAL frames.
+        var dataSource = home.Database;
+        if (snapshot && !empty)
+        {
+            var wal = new FileInfo(dataSource + "-wal");
+            if (!wal.Exists || wal.Length == 0)
+                dataSource = new Uri(dataSource).AbsoluteUri + "?immutable=1";
+            else if (!File.Exists(dataSource + "-shm"))
+                throw new IOException("Uncheckpointed database. Run a management command before previewing changes.");
+        }
         db = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = empty ? ":memory:" : home.Database,
+            DataSource = empty ? ":memory:" : dataSource,
             Mode = empty ? SqliteOpenMode.Memory : writable ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadOnly,
             Pooling = false,
             ForeignKeys = true

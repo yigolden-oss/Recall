@@ -34,6 +34,12 @@ internal static partial class Program
                     Console.WriteLine($"{d.DocumentId}\t{d.Path}\trev {d.Revision}\t{d.SourceId}");
             return 0;
         }));
+        var dryRun = new Option<bool>("--dry-run") { Description = "Preview changes without writing or recovering pending work" };
+        var prune = new Option<bool>("--prune") { Description = "Remove missing files from fully scanned sources" };
+        var sync = new Command("sync", "Synchronize registered folders") { name, dryRun, prune };
+        sync.SetAction(p => Run(!p.GetValue(dryRun), store => Report(p, new Ingestion(store, new Extractor())
+            .Sync(store.Require(p.GetRequiredValue(name)), p.GetValue(dryRun), p.GetValue(prune))), dryRun: p.GetValue(dryRun)));
+        root.Add(sync);
         root.Add(add);
         root.Add(list);
         root.Add(update);

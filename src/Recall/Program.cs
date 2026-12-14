@@ -75,13 +75,15 @@ internal static partial class Program
         return group;
     }
 
-    private static int Run(bool write, Func<Store, int> action)
+    private static int Run(bool write, Func<Store, int> action, bool dryRun = false)
     {
         try
         {
             var home = Workspace.Resolve(Environment.GetEnvironmentVariable("RECALL_HOME"));
             using var writer = write ? home.LockWriter() : null;
-            using var store = new Store(home, write);
+            using var guard = dryRun && File.Exists(home.Database)
+                ? Workspace.OpenLock(Path.Combine(home.Home, "writer.lock"), false, false) : null;
+            using var store = new Store(home, write, snapshot: dryRun);
             var status = action(store);
             if (write)
                 new Indexing(store, new Corpus(home)).Drain();

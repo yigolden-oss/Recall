@@ -1,6 +1,6 @@
 # Recall CLI implementation plan and record
 
-**Next step** — 06. Expose safe folder sync, dry runs and pruning.
+**Next step** — 07. Bind read-only scoped MCP tools and exercise a running session.
 
 The [requirements](requirements.md) define the user workflow and acceptance scenario. The [CLI design](cli-design.md) specifies the first release, including the choices left open in the requirements. The proposed order delivers a working offline keyword workflow through CLI and MCP first. Release also requires semantic and hybrid retrieval, model management and published-binary validation. The web UI and OCR are deferred.
 
@@ -17,8 +17,8 @@ Append a dated entry under [Implementation history](#implementation-history) for
 | 03 | Extraction and chunking | 01 | Done |
 | 04 | Document commands and durable changes | 02, 03 | Done |
 | 05 | Keyword search and index recovery | 04 | Done |
-| 06 | Folder synchronization | 05 | In progress |
-| 07 | Read-only MCP session | 05 | Planned |
+| 06 | Folder synchronization | 05 | Done |
+| 07 | Read-only MCP session | 05 | In progress |
 | 08 | Local embedding profile and discovery | 02, 03 | Planned |
 | 09 | Model installation and removal | 08 | Planned |
 | 10 | Vector indexing and model activation | 05, 08 | Planned |
@@ -164,3 +164,7 @@ Implemented recursive imports, individual files, list, tracked update, scoped re
 ### 2026-12-14 — Step 05 — Done
 
 Implemented scoped BM25 over title, heading and text, SQLite validation and refill, JSON/text citations, shared rebuilds from stored content, generation leases and ordered pending replay. Initial update failed the count check because LeanCorpus 4.1 applies queued deletions to additions in the same commit. Fixed by committing deletions first under the same exclusive lease, acknowledging only after replacement and coverage checks. dotnet test passed 7 tests. RecoveryTests reopens at SQLite-only, delete-only and committed-but-unacknowledged boundaries, including collection deletion, offline rebuild, multi-scope and 101 out-of-scope matches. A separate CLI add/update/search/reindex/remove run also passed. Reindex rebuilds the shared generation to recover even from missing files.
+
+### 2026-12-14 — Step 06 — Done
+
+Shared import traversal and sync detection. Dry runs skip registration, status writes, pruning and queue recovery. The first snapshot comparison found that SQLite ReadOnly creates WAL sidecars. Added a shared writer guard and immutable access when checkpointed. python3 tests/integration/cli.py now passes both suites, comparing all file sizes and modification times, rename and per-source pruning, unreadable content, unavailable roots, manual removal/reimport and unchanged resync.

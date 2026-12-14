@@ -83,6 +83,15 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
         return result;
     }
 
+    public Changes Sync(Collection collection, bool dryRun, bool prune)
+    {
+        var result = new Changes();
+        var documents = store.Documents([collection.Id]).ToLookup(d => d.SourceId);
+        foreach (var source in collection.Sources.Where(s => s.Folder))
+            Scan(collection, source, documents[source.Id].ToDictionary(d => d.Path, Paths), result, dryRun, prune);
+        return result;
+    }
+
     private void Scan(Collection collection, Source source, Dictionary<string, Document> previous, Changes result, bool dryRun, bool prune)
     {
         int failures = result.Failed;
