@@ -26,12 +26,13 @@
         }
     </header>
     <main class="wrap stage" id="main" tabindex="-1">
-        @if (Api.Offline || State.Error != null)
+        @if (Api.Offline || State.Error != null || State.StatusUnavailable)
         {
             <div class="alert" role="alert">
                 <Glyph Value="@(new I.Warning())" />
-                <span>@(Api.Offline ? "Server unavailable. Check that recall serve is still running." : State.Error)</span>
-                @if (Api.Offline || State.Library == null)
+                <span>@(Api.Offline ? "Server unavailable. Check that recall serve is still running." :
+                    State.Error ?? "Operation status unavailable. Reconnect to check progress.")</span>
+                @if (Api.Offline || State.Library == null || State.StatusUnavailable)
                 {
                     <FluentButton OnClick="State.ConnectAsync">Reconnect</FluentButton>
                 }

@@ -16,16 +16,50 @@ internal sealed class WriteContext(Store store, Models models, Action<Func<Opera
 {
     public Store Store => store;
     public Models Models => models;
-    public Indexing Index { get; } = new(store, new Corpus(store.Home), models);
-    public Ingestion Ingest => Program.Ingest(store, models);
+    private long _nextReport;
+    public Indexing Index => new(store, new Corpus(store.Home), models, ReportIndex);
+    public Ingestion Ingest => Program.Ingest(store, models, ReportImport);
+
+    private bool Due()
+    {
+        long now = Environment.TickCount64;
+        if (now < _nextReport)
+        {
+            return false;
+        }
+        _nextReport = now + 200;
+        return true;
+    }
+
+    private void ReportImport(Changes changes)
+    {
+        if (Due())
+        {
+            int files = changes.Added + changes.Updated + changes.Unchanged + changes.Failed;
+            report(x => x with { Processed = files });
+        }
+    }
+
+    private void ReportIndex(int processed, int total)
+    {
+        if (total > 0 && (processed == 0 || processed == total || Due()))
+        {
+            report(x => x with { Processed = processed, Total = total });
+        }
+    }
+
     public void Created(string collectionId) => report(x => x with { CollectionId = collectionId });
 
-    public static ChangeSummary Summary(Changes changes) => new(changes.Added, changes.Updated, changes.Missing,
-        changes.Removed, changes.Unchanged, changes.Failed, [.. changes.Diagnostics]);
+    public static ChangeSummary Summary(Changes changes, int maxMessages = int.MaxValue)
+    {
+        string[] messages = changes.Diagnostics.Count <= maxMessages ? [.. changes.Diagnostics] :
+            [.. changes.Diagnostics.Take(maxMessages), $"And {changes.Diagnostics.Count - maxMessages} more diagnostics."];
+        return new(changes.Added, changes.Updated, changes.Missing, changes.Removed, changes.Unchanged, changes.Failed, messages);
+    }
 
     public void Imported(Changes changes, Document? document = null) => report(x => x with
     {
-        Changes = Summary(changes),
+        Changes = Summary(changes, maxMessages: 100),
         DocumentId = document?.DocumentId,
         Revision = document?.Revision
     });
@@ -145,7 +179,7 @@ internal sealed class Operations(Workspace home)
             {
                 var context = new WriteContext(store, models, Report);
                 plan.Apply(context);
-                Report(x => x with { Phase = "Updating index" });
+                Report(x => x with { Phase = "Updating index", Processed = null, Total = null });
                 context.Index.Drain();
                 Report(x => x with { IndexStatus = store.State().Pending == 0 ? "ready" : "pending", Phase = "Finished" });
             }

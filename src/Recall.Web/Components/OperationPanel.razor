@@ -13,6 +13,20 @@
             <div class="row-text">
                 <strong role="status">@(op.Error?.Message ?? (op.Status == "running" ? op.Phase : Outcome(op)))</strong>
                 <span title="@op.Target" class="truncate">@op.Target</span>
+                @if (op.Status == "running" && op.Processed is int done)
+                {
+                    @if (op.Total is int total)
+                    {
+                        <span class="progress">
+                            <progress value="@done" max="@total" aria-label="Indexing progress"></progress>
+                            @done.ToString("N0") of @Count(total, "document")
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="progress">@Count(done, "file") checked</span>
+                    }
+                }
             </div>
             <span>@($"{op.ElapsedMs / 1000d:0.0} s")</span>
             @if (op.Status != "running")

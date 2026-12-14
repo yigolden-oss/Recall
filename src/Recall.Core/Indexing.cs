@@ -1,6 +1,6 @@
 namespace Recall.Core;
 
-public sealed class Indexing(IStore store, IIndex index, IModels? models = null)
+public sealed class Indexing(IStore store, IIndex index, IModels? models = null, Action<int, int>? progress = null)
 {
     private IEncoder? Encoder(Profile? profile) => profile == null ? null :
         (models ?? throw new InvalidOperationException("Missing local model provider.")).Resolve(profile);
@@ -28,11 +28,15 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null)
         IEncoder? encoder = latest.All(op => op.Delete) ? null : Encoder(state.Profile);
         // Bound memory even when importing a second large folder. Keep the queue
         // intact until every batch commits and total coverage has been verified.
+        int completed = 0;
+        progress?.Invoke(0, latest.Length);
         foreach (Operation[] batch in latest.Chunk(128))
         {
             IEnumerable<Replacement> changes = batch.Select(op => new Replacement(op.DocumentId, op.Delete ? [] : store.Records(op.DocumentId)));
             int? expected = batch[^1] == latest[^1] ? store.ChunkCount() : null;
             index.Commit(state.Generation, Embed(changes, encoder), false, expected);
+            completed += batch.Length;
+            progress?.Invoke(completed, latest.Length);
         }
         store.Acknowledge(pending[^1].Sequence);
     }
@@ -60,7 +64,9 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null)
         string generation = Id.New("generation");
         try
         {
-            index.Commit(generation, Embed(changes, encoder), true, stage ? store.StagedCount() : store.ChunkCount());
+            IEnumerable<Replacement> prepared = Embed(changes, encoder);
+            index.Commit(generation, progress == null ? prepared : Track(prepared, docs.Length, progress), true,
+                stage ? store.StagedCount() : store.ChunkCount());
             if (profile != null && Encoder(profile)?.Profile != profile)
             {
                 throw new InvalidOperationException("The embedding profile changed during indexing.");
@@ -71,6 +77,17 @@ public sealed class Indexing(IStore store, IIndex index, IModels? models = null)
         finally
         {
             index.RetireExcept(store.State().Generation);
+        }
+    }
+
+    private static IEnumerable<Replacement> Track(IEnumerable<Replacement> stream, int total, Action<int, int> report)
+    {
+        int completed = 0;
+        report(0, total);
+        foreach (Replacement item in stream)
+        {
+            yield return item;
+            report(++completed, total);
         }
     }
 

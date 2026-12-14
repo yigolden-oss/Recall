@@ -385,6 +385,9 @@ p + .bullet { margin-top: .6em; }
 .operation.issue { color: var(--recall-warning); background: var(--note); }
 .operation .row { gap: 12px; }
 .operation .truncate { font-size: 12px; color: var(--muted); }
+.operation .progress { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.operation progress { width: min(100%, 220px); height: 6px; accent-color: var(--action); }
+.operation strong { overflow-wrap: anywhere; }
 .operation details { margin: 8px 0 0 32px; overflow-wrap: anywhere; }
 .operation summary { text-decoration: underline; }
 @media (max-width: 700px) {

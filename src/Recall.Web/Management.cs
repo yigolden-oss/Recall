@@ -6,7 +6,7 @@ namespace Recall.Web;
 
 internal sealed record Prompt(string Title, string Description, string Confirm, Func<string, Task<OperationView>> Action,
     string? Field = null, string? Placeholder = null, string? Detail = null, bool Danger = false, string? Expected = null,
-    Action<OperationView>? Completed = null);
+    Action<OperationView>? Completed = null, string? Success = null);
 
 internal sealed partial class WorkspaceState
 {
@@ -14,6 +14,7 @@ internal sealed partial class WorkspaceState
     private bool _polling;
     public Prompt? Dialog { get; private set; }
     public OperationView? Operation { get; private set; }
+    public bool StatusUnavailable { get; private set; }
     public bool Submitting { get; private set; }
     public bool Busy => Submitting || Operation?.Status == "running" || api.Offline;
     public int DataVersion { get; private set; }
@@ -92,6 +93,7 @@ internal sealed partial class WorkspaceState
         }
 
         _polling = true;
+        StatusUnavailable = false;
         try
         {
             while (Operation is { Status: "running" } op)
@@ -115,7 +117,7 @@ internal sealed partial class WorkspaceState
                 if (finished.Error == null && finished.Changes == null && Operation == finished)
                 {
                     Operation = null;
-                    Toast(finished.CollectionId != null ? "Collection created" : $"{command?.Confirm ?? "Operation"} complete");
+                    Toast(command?.Success ?? "Operation complete");
                 }
             }
         }
@@ -131,6 +133,7 @@ internal sealed partial class WorkspaceState
             }
             else
             {
+                StatusUnavailable = true;
                 Report(e.Message);
             }
         }
@@ -144,7 +147,7 @@ internal sealed partial class WorkspaceState
     public Task NewCollection() => AskAsync(new("Create collection", "Give this collection a name you can use in the CLI and MCP.",
         "Create collection", name => api.Write("collections", Ui.Json.OperationView,
             JsonContent.Create(new CreateCollection(name), Ui.Json.CreateCollection)),
-        Field: "Collection name", Placeholder: "e.g. Project notes"));
+        Field: "Collection name", Placeholder: "e.g. Project notes", Success: "Collection created"));
 
     public Task Add(bool folder)
     {
@@ -166,7 +169,7 @@ internal sealed partial class WorkspaceState
                 : $"Read this file again and replace revision {doc.Revision} only if it changed. A failed read keeps the stored copy.",
             remove ? "Remove document" : "Update from file",
             _ => api.Write(endpoint, Ui.Json.OperationView, delete: remove),
-            Detail: doc.FullPath, Danger: remove, Completed: op =>
+            Detail: doc.FullPath, Danger: remove, Success: "Document removed", Completed: op =>
             {
                 if (remove && DocumentId == doc.DocumentId)
                 {
@@ -179,7 +182,7 @@ internal sealed partial class WorkspaceState
     {
         string endpoint = Scope + "/reindex";
         return AskAsync(new("Rebuild shared index?", "This rebuilds the index for all collections from stored text. The source files can stay offline.",
-            "Rebuild index", _ => api.Write(endpoint, Ui.Json.OperationView)));
+            "Rebuild index", _ => api.Write(endpoint, Ui.Json.OperationView), Success: "Index rebuilt"));
     }
 
     public Task DeleteCollection()
@@ -188,6 +191,6 @@ internal sealed partial class WorkspaceState
         string endpoint = Scope;
         return AskAsync(new("Remove collection?", $"This permanently removes {Ui.Count(collection.Documents, "stored document")} and the registered sources. Files on disk stay untouched.",
             "Remove collection", _ => api.Write(endpoint, Ui.Json.OperationView, delete: true),
-            Field: $"Type {collection.Name} to confirm", Danger: true, Expected: collection.Name));
+            Field: $"Type {collection.Name} to confirm", Danger: true, Expected: collection.Name, Success: "Collection removed"));
     }
 }

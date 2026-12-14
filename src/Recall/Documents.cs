@@ -7,8 +7,8 @@ namespace Recall;
 
 internal static partial class Program
 {
-    internal static Ingestion Ingest(IStore store, IModels models)
-        => new(store, new Extractor(), store.State().Profile is { } active ? models.Resolve(active) : null);
+    internal static Ingestion Ingest(IStore store, IModels models, Action<Changes>? progress = null)
+        => new(store, new Extractor(), store.State().Profile is { } active ? models.Resolve(active) : null, progress);
 
     private static void AddDocuments(RootCommand root)
     {

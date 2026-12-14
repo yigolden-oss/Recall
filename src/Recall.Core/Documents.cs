@@ -41,7 +41,7 @@ public sealed class Changes
     }
 }
 
-public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter? tokens = null)
+public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter? tokens = null, Action<Changes>? progress = null)
 {
     public static string Processing(string extraction, ITokenCounter? counter)
         => $"{extraction}:{Chunker.Version}:{(counter is null ? "estimate" : "e5")}";
@@ -156,6 +156,7 @@ public sealed class Ingestion(IStore store, IExtractor extractor, ITokenCounter?
                         string name = Relative(source.Root, entry.FullName);
                         previous.Remove(name, out Document? doc);
                         Import(collection, source, name, entry.FullName, doc, result, dryRun);
+                        progress?.Invoke(result);
                     }
                 }
             }

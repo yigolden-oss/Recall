@@ -149,6 +149,42 @@ class Writes(Web):
             self.api(c, status=404)
             self.assertEqual("keep", path.read_text())
 
+    def test_progress_and_expiry(self):
+        import fcntl
+        c = "/collections/" + self.data("collection", "create", "a")["id"]
+        seed = self.cwd / "seed.txt"
+        seed.write_text("Garden")
+        self.cli("add", "a", seed)
+        folder = self.cwd / "batch"
+        folder.mkdir()
+        for i in range(130):
+            (folder / f"{i}.txt").write_text("The quick brown fox.")
+        with self.serve():
+            # Hold a reader lease so the first indexing batch cannot finish before we observe it.
+            lease = next((self.home / "indexes").glob("*/lease"))
+            with lease.open("rb") as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH)
+                operation = self.start(c + "/sources", {"path": str(folder)})
+                deadline = time.monotonic() + 20
+                while (progress := self.api(operation)).get("total") is None:
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.02)
+                self.assertEqual("running", progress["status"])
+                self.assertEqual("Updating index", progress["phase"])
+                self.assertEqual(130, progress["total"])
+                self.assertEqual(0, progress["processed"])
+                self.assertEqual(130, progress["changes"]["added"])
+            while (result := self.api(operation))["status"] == "running":
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.03)
+            self.assertEqual("completed", result["status"])
+            self.assertEqual(result["processed"], result["total"])
+            self.assertEqual("ready", result["indexStatus"])
+            for i in range(64):
+                latest = self.write("/collections", {"name": f"collection-{i}"})
+            self.api(operation, status=404)
+            self.assertEqual(latest, self.api(latest["statusUrl"][4:]))
+
     def test_writer_and_shutdown(self):
         import fcntl
         folder = self.cwd / "several"
