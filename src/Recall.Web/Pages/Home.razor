@@ -1,19 +1,7 @@
-@inject HttpClient Http
-
-<h1>Recall</h1>
-@if (access is not null)
-{
-    <FluentDataGrid TGridItem="Access" ItemsProvider="@(_ => ValueTask.FromResult(GridItemsProviderResult.From<Access>([access], 1)))">
-        <TemplateColumn Title="Access">@context.Mode</TemplateColumn>
-    </FluentDataGrid>
-    <FluentButton IconStart="@(new Icons.Regular.Size20.Shield())" OnClick="@(() => open = true)">Access</FluentButton>
-    <FluentDialog Hidden="@(!open)">
-        <h2>Workspace</h2>
-        <FluentButton OnClick="@(() => open = false)">Close</FluentButton>
-    </FluentDialog>
-}
-@code {
-    Access? access;
-    bool open;
-    protected override async Task OnInitializedAsync() => access = await Http.GetFromJsonAsync("api/access", ApiJson.Default.Access);
-}
+<div class="empty introduction">
+    <img src="/library.svg" width="244" height="162" alt="" />
+    <h1 tabindex="-1">@(Api.CanManage ? "Create your first collection" : "No collections yet")</h1>
+    <p>@(Api.CanManage ? "Group related files in a collection to browse and search their stored text, even when the originals are offline." :
+              "Open the link printed by recall serve to create a collection and add files.")</p>
+    <a class="inline-link" href="/models"><Glyph Value="@(new I.Cube())" Size="18px" /> Explore models</a>
+</div>

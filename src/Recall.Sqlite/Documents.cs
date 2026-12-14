@@ -32,6 +32,27 @@ public sealed partial class Store
         => [.. Query("SELECT " + Columns + FromDocuments + " WHERE " + Scope + " ORDER BY c.name,d.path,d.id LIMIT $limit OFFSET $offset",
             ReadDocument, Allowed(scope), ("$limit", limit), ("$offset", offset))];
 
+    public (Document[] Items, int Total) FilteredDocuments(string collectionId, string filter, int offset, int limit)
+    {
+        const string from = FromDocuments + """
+             JOIN sources s ON s.id=d.source
+             WHERE d.collection=$id AND instr(lower(CASE WHEN s.folder THEN rtrim(s.root, '/') || '/' || d.path ELSE s.root END),lower($filter))>0
+            """;
+        // A short read transaction keeps the page and count consistent during CLI writes.
+        Execute("BEGIN");
+        try
+        {
+            int count = One("SELECT count(*)" + from, r => r.GetInt32(0), ("$id", collectionId), ("$filter", filter));
+            List<Document> page = Query("SELECT " + Columns + from + " ORDER BY d.path,s.root,d.id LIMIT $limit OFFSET $offset",
+                ReadDocument, ("$id", collectionId), ("$filter", filter), ("$limit", limit), ("$offset", offset));
+            return ([.. page], count);
+        }
+        finally
+        {
+            Execute("ROLLBACK");
+        }
+    }
+
     public void Save(Source source, Stored stored, Chunk[] chunks) => Transaction(() =>
     {
         Document d = stored.Document;

@@ -1,0 +1,38 @@
+<details class="popup picker">
+    <summary aria-label="Choose collection" title="Choose collection">
+        <Glyph Value="@(new I.Library())" />
+        <span class="truncate">@(State.Current?.Name ?? "Collections")</span>
+        <Glyph Value="@(new I.ChevronDown())" Size="16px" />
+    </summary>
+    <section class="popover">
+        <div class="pop-title">Collections
+            <button type="button" class="icon" title="Refresh collections" aria-label="Refresh collections" @onclick="State.Refresh"><Glyph Value="@(new I.ArrowClockwise())" Size="16px" /></button>
+        </div>
+        <div class="filter">
+            <Glyph Value="@(new I.Search())" Size="18px" />
+            <input aria-label="Filter collections" type="search" placeholder="Find a collection" @bind="filter" @bind:event="oninput" />
+        </div>
+        <div class="choices">
+            @foreach (var collection in Matches)
+            {
+                <a @key="collection.Id" class="choice" aria-current="@(State.Current?.Id == collection.Id ? "true" : null)" href="@($"/collections/{collection.Id}/documents")">
+                    <span class="truncate">@collection.Name</span>
+                    <span class="count">@collection.Documents</span>
+                    @if (collection.Id == State.Current?.Id)
+                    {
+                        <Glyph Value="@(new I.Checkmark())" Size="16px" />
+                    }
+                </a>
+            }
+            @if (!Matches.Any())
+            {
+                <p class="muted">@(filter == "" ? "No collections yet" : "No collections found")</p>
+            }
+        </div>
+    </section>
+</details>
+
+@code {
+    string filter = "";
+    IEnumerable<CollectionView> Matches => State.Library!.Collections.Where(x => x.Name.Contains(filter, StringComparison.OrdinalIgnoreCase));
+}

@@ -43,9 +43,13 @@ public sealed partial class Store
             ORDER BY k.ordinal
             """, r => Citation.From(ReadRecord(r)), Allowed(scope), ("$id", id), ("$n", count))];
 
-    public DocumentRange? Range(string[] scope, string id, int offset, int length)
+    public DocumentRange? Range(string[] scope, string id, int offset, int length, int? expectedRevision = null)
         => Query("SELECT " + Columns + ",d.text" + FromDocuments + " WHERE d.id=$id AND " + Scope, r =>
         {
+            if (expectedRevision != null && expectedRevision != r.GetInt32(6))
+            {
+                throw new RevisionChangedException();
+            }
             string text = r.GetString(9);
             if (offset > text.Length || (offset < text.Length && char.IsLowSurrogate(text[offset])))
             {

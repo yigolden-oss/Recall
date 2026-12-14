@@ -1,0 +1,54 @@
+<details class="popup access">
+    <summary aria-label="Access and appearance" title="Access and appearance">
+        @if (Api.CanManage)
+        {
+            <Glyph Value="@(new I.ShieldCheckmark())" /> <span>Manage</span>
+        }
+        else
+        {
+            <Glyph Value="@(new I.Eye())" /> <span>Read only</span>
+        }
+        <Glyph Value="@(new I.ChevronDown())" Size="16px" />
+    </summary>
+    <section class="popover right">
+        <div class="pop-title">Appearance</div>
+        <div class="theme" role="group" aria-label="Color theme">
+            @foreach (var mode in new[] { DesignThemeModes.System, DesignThemeModes.Light, DesignThemeModes.Dark })
+            {
+                <button aria-pressed="@(State.Theme == mode ? "true" : "false")" @onclick="@(() => State.SetTheme(mode))">
+                    <Glyph Value="@ThemeIcon(mode)" Size="16px" /> @mode
+                </button>
+            }
+        </div>
+        <hr />
+        @if (Api.CanManage)
+        {
+            <div class="pop-title">Management access</div>
+            <label class="check"><input type="checkbox" checked="@Api.Remembered" @onchange="ToggleRemember" /> Remember on this browser</label>
+            <p class="muted">Only save access on a trusted device. Other apps using this local port could read a saved token.</p>
+            <button class="choice" data-dismiss @onclick="Api.SignOut"><Glyph Value="@(new I.SignOut())" Size="18px" />Forget token</button>
+        }
+        else
+        {
+            <div class="pop-title">Read-only access</div>
+            <p class="muted">Open the link printed by <code>recall serve</code> to manage this workspace.</p>
+        }
+    </section>
+</details>
+
+@code {
+    static Icon ThemeIcon(DesignThemeModes mode) => mode switch
+    {
+        DesignThemeModes.Dark => new I.WeatherMoon(),
+        DesignThemeModes.Light => new I.WeatherSunny(),
+        _ => new I.Desktop()
+    };
+
+    async Task ToggleRemember(ChangeEventArgs args)
+    {
+        if (!await Api.Remember(args.Value is true))
+        {
+            State.Report("Browser storage is unavailable. Access will last for this tab only.");
+        }
+    }
+}

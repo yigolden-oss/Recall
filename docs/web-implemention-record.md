@@ -1,6 +1,6 @@
 # Recall Web UI implementation plan and record
 
-**Next step** — Complete browser access in 03, then add the collection picker and read routes.
+**Next step** — Add write coordination and operation tracking in 07. Extend the credential matrix as writes land.
 
 The [web design](web-design.md) extends the [requirements](requirements.md) beyond the initial CLI release. Keep the [CLI](../README.md), stdio MCP server and browser on the same local workspace. The first usable milestone lets a visitor inspect and search stored revisions with the source folder offline. Management follows once access controls and write coordination are tested.
 
@@ -15,10 +15,10 @@ The [web design](web-design.md) extends the [requirements](requirements.md) beyo
 | --- | --- | --- | --- |
 | 01 | Published host and browser compatibility | — | Done |
 | 02 | Serve lifecycle and workspace credentials | 01 | Done |
-| 03 | API access controls and browser sign-in | 02 | Planned |
-| 04 | Workspace navigation and collection reads | 03 | Planned |
-| 05 | Stored document browser | 04 | Planned |
-| 06 | Offline search and citations | 05 | Planned |
+| 03 | API access controls and browser sign-in | 02 | Done |
+| 04 | Workspace navigation and collection reads | 03 | Done |
+| 05 | Stored document browser | 04 | Done |
+| 06 | Offline search and citations | 05 | Done |
 | 07 | Write coordination and operation tracking | 03 | Planned |
 | 08 | Collection management and MCP configuration | 04, 07 | Planned |
 | 09 | Document and folder management | 05, 08 | Planned |
@@ -153,3 +153,15 @@ The initial grid used AsQueryable and triggered IL3050. A typed ItemsProvider av
 ### 2026-12-14 — Step 02 — Done
 
 Added serve, packaged asset lookup and workspace credentials. The three Hosting tests in tests/integration/web.py passed on the native publish from an unrelated directory. They exercise simultaneous startup, separate workspaces, rotation, unsafe permissions, occupied ports, deep links, headers, missing web assets, CLI independence and graceful SIGINT. Linux x64 is the target. Serve fails closed on Windows pending a private file ACL implementation. Repeat from a read-only archive in 12.
+
+### 2026-12-14 — Step 03 — Done
+
+Added launch bootstrap, workspace-scoped optional storage, cross-tab sign-out, default authorization, origin checks and structured errors. The Hosting tests and Chromium Browser.test_access passed. Opening a second tab with no remembered token stayed read only. Opting in, reopening, forgetting and loading with storage blocked behaved as expected. Write-specific rejection tests follow in 07–11.
+
+### 2026-12-14 — Steps 04 and 05 — Done
+
+Connected the responsive workspace to live collection and stored-range APIs. Reads.test_knowledge and Browser.test_documents passed on Linux x64 with a Release host and trimmed SPA. Tested 53 documents, a 35,000-character file, URL and history behavior, 390 px layout, picker filtering, theme and focus restoration. HTML-like input stayed inert. The short replacement test initially returned an offset error. SQLite now checks the expected revision in the same read before slicing. The reader offers reload on conflict. Markdown headings and lists have a reading view with a plain-text toggle.
+
+### 2026-12-14 — Step 06 — Done
+
+Search passes the stored UTF-16 range through to the reader. With the file deleted, Reads.test_knowledge compared the entire API search response with CLI JSON and a live stdio MCP session. Cross-collection documents and chunks returned 404. Browser.test_search verified neighbors, JSON, exact highlight, Back, no matches, explicit semantic failure and a stale passage. Exercise actual models and index recovery again in 11 and 12.

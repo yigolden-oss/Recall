@@ -1,0 +1,146 @@
+<div class="reader @(State.FromSearch ? "citation" : "")">
+    <a class="back-link" href="@State.Link(State.FromSearch ? "search" : "documents")">
+        <Glyph Value="@(new I.ArrowLeft())" Size="16px" /> Back to @(State.FromSearch ? "results" : "documents")
+    </a>
+    @if (error != null)
+    {
+        <div class="alert">
+            @error
+            @if (State.FromSearch)
+            {
+                <a href="@State.Link("search")">Rerun search</a>
+            }
+            else
+            {
+                <button class="inline-link" @onclick="Reload">Reload</button>
+            }
+        </div>
+    }
+    @if (slice is { Document: var doc })
+    {
+        <div class="reader-title">
+            <div class="row">
+                <FileIcon Name="@doc.Path" />
+                <div class="row-text">
+                    <h2>@FileName(doc.Path)</h2>
+                    <span class="path truncate" title="@doc.FullPath" dir="rtl"><bdi>@doc.FullPath</bdi></span>
+                </div>
+                <span class="badge"><i class="dot"></i>Stored · rev @doc.Revision</span>
+                @if (hit == null && Markdown)
+                {
+                    <button class="icon" title="@(plain ? "Reading view" : "Plain text")" aria-label="@(plain ? "Reading view" : "Plain text")" @onclick="@(() => plain = !plain)">
+                        <Glyph Value="@(plain ? (Icon)new I.BookOpen() : new I.Code())" Size="18px" />
+                    </button>
+                }
+                <button class="icon copy-path" aria-label="Copy source path" title="Copy source path" @onclick="@(() => State.Copy(doc.FullPath, "Path"))"><Glyph Value="@(new I.Copy())" Size="18px" /></button>
+            </div>
+        </div>
+        <div class="read-scroll" tabindex="0" aria-label="Stored document text">
+            <article class="prose">
+                @if (start > 0)
+                {
+                    <button class="inline-link" @onclick="Reload">Read from beginning</button>
+                }
+                @if (hit != null)
+                {
+                    int a = hit.Start - start;
+                    int b = Math.Min(hit.End - start, content.Length);
+                    <div class="text">@content[..a]<mark>@content[a..b]</mark>@content[b..]</div>
+                }
+                else if (Markdown && !plain)
+                {
+                    <StoredText Content="@content" />
+                }
+                else
+                {
+                    <div class="text">@content</div>
+                }
+                @if (start + content.Length < slice.TotalLength)
+                {
+                    <button class="button" disabled="@busy" @onclick="More">Load more text</button>
+                }
+            </article>
+        </div>
+        <div class="reader-tools">
+            <details class="metadata">
+                <summary><Glyph Value="@(new I.Info())" Size="18px" />Document details <Glyph Value="@(new I.ChevronDown())" Size="16px" /></summary>
+                <dl>
+                    <dt>Title</dt><dd>@doc.Title</dd>
+                    <dt>Path</dt><dd>@doc.FullPath</dd>
+                    <dt>Document ID</dt><dd>@doc.DocumentId</dd>
+                    <dt>Source ID</dt><dd>@doc.SourceId</dd>
+                    <dt>SHA-256</dt><dd>@doc.Hash</dd>
+                    <dt>Processing</dt><dd>@doc.Processing</dd>
+                </dl>
+            </details>
+        </div>
+    }
+    else if (error == null)
+    {
+        <div class="empty" role="status"><FluentProgressRing />Opening stored revision…</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter] public string? Anchor { get; set; }
+    DocumentSlice? slice;
+    string content = "";
+    string? error;
+    Hit? hit;
+    int start;
+    bool busy, plain;
+    bool Markdown => Path.GetExtension(slice?.Document.Path)?.ToLowerInvariant() is ".md" or ".markdown";
+    string endpoint = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        endpoint = $"{State.Scope}/documents/{Id}";
+        if (Anchor?.StartsWith("chunk_") == true)
+        {
+            try
+            {
+                var context = await Api.Get($"{State.Scope}/chunks/{Uri.EscapeDataString(Anchor)}?neighbors=0", Json.PassageContext);
+                if (context.Chunk.DocumentId != Id) throw new RequestFailed("stale", "Stale passage.");
+                hit = context.Chunk;
+                start = hit.Start;
+            }
+            catch (RequestFailed)
+            {
+                error = "This passage is no longer available. Run the search again.";
+                return;
+            }
+        }
+        await More();
+    }
+
+    async Task Reload()
+    {
+        start = 0;
+        hit = null;
+        slice = null;
+        content = "";
+        await More();
+    }
+
+    async Task More()
+    {
+        error = null;
+        busy = true;
+        int? revision = slice?.Document.Revision ?? hit?.Revision;
+        string expected = revision == null ? "" : $"&revision={revision}";
+        try
+        {
+            slice = await Api.Get($"{endpoint}?offset={start + content.Length}{expected}", Json.DocumentSlice);
+            content += slice.Content;
+        }
+        catch (RequestFailed e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

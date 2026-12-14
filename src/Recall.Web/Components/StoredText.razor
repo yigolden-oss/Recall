@@ -1,0 +1,64 @@
+@* Only recognize text boundaries. Never feed stored markup to the browser. *@
+<div class="formatted">
+    @foreach (var (tag, text) in blocks)
+    {
+        @switch (tag)
+        {
+            case "title": <h2>@text</h2> break;
+            case "section": <h3>@text</h3> break;
+            case "code": <pre>@text</pre> break;
+            case "item": <div class="bullet">@text</div> break;
+            default: <p>@text</p> break;
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Content { get; set; } = "";
+    readonly List<(string Tag, string Text)> blocks = [];
+
+    protected override void OnParametersSet()
+    {
+        blocks.Clear();
+        string? fence = null;
+        var body = new System.Text.StringBuilder();
+        void Flush()
+        {
+            if (body.Length == 0) return;
+            blocks.Add((fence == null ? "text" : "code", body.ToString().TrimEnd('\n', '\r')));
+            body.Clear();
+        }
+
+        foreach (string line in Content.Split('\n'))
+        {
+            if (line.StartsWith("```") || line.StartsWith("~~~"))
+            {
+                Flush();
+                fence = fence == null ? line[..3] : null;
+            }
+            else if (fence != null)
+            {
+                body.AppendLine(line);
+            }
+            else if (string.IsNullOrWhiteSpace(line))
+            {
+                Flush();
+            }
+            else if (line.StartsWith("# ") || line.StartsWith("## ") || line.StartsWith("### "))
+            {
+                Flush();
+                blocks.Add((line.StartsWith("# ") ? "title" : "section", line[(line.IndexOf(' ') + 1)..]));
+            }
+            else if (line.StartsWith("- ") || line.StartsWith("* "))
+            {
+                Flush();
+                blocks.Add(("item", line[2..]));
+            }
+            else
+            {
+                body.AppendLine(line);
+            }
+        }
+        Flush();
+    }
+}

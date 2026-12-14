@@ -1,3 +1,80 @@
+@inject WorkspaceState State
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject INavigationInterception Interception
+
+<PageTitle>Recall@(State.Current == null || State.Page == "models" ? "" : " · " + State.Current.Name)</PageTitle>
+
+<FluentDesignTheme Mode="@State.Theme" CustomColor="#00786e" />
+<CascadingValue Value="State">
 <MainLayout>
-    <Home />
+    @if (State.Library == null)
+    {
+        @if (State.Error == null)
+        {
+            <div class="loading" role="status">Opening Recall…</div>
+        }
+    }
+    else if (State.Page == "models")
+    {
+        <h1>Models</h1>
+    }
+    else if (State.Current == null)
+    {
+        <Home />
+    }
+    else
+    {
+        <section @key="State.Current.Id" class="workspace">
+            @switch (State.Page)
+            {
+                case "search":
+                    <Search />
+                    break;
+                case "sync":
+                    <h1>Sync</h1>
+                    break;
+                case "info":
+                    <h1>Collection</h1>
+                    break;
+                default:
+                    <Documents DocumentId="@State.DocumentId" Anchor="@State.Anchor" />
+                    break;
+            }
+        </section>
+    }
 </MainLayout>
+</CascadingValue>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += Update;
+        Api.Changed += Update;
+        Navigation.LocationChanged += LocationChanged;
+        await State.Connect();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Interception.EnableNavigationInterceptionAsync();
+        }
+    }
+
+    void Update() => _ = InvokeAsync(StateHasChanged);
+
+    void LocationChanged(object? sender, LocationChangedEventArgs args) => _ = InvokeAsync(async () =>
+    {
+        await State.Route();
+        await JS.InvokeVoidAsync("recall.focus", ".back-link, h1");
+    });
+
+    public void Dispose()
+    {
+        State.Changed -= Update;
+        Api.Changed -= Update;
+        Navigation.LocationChanged -= LocationChanged;
+    }
+}

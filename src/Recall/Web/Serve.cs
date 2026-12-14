@@ -72,6 +72,9 @@ internal static class Serve
         app.Use(access.Guard);
         app.MapGet("/api/access", (HttpContext context) => TypedResults.Json(
             new Access(access.WorkspaceId, access.Valid(context.Request) ? "manage" : "read-only"), ApiJson.Default.Access)).AllowAnonymous();
+        using var readers = new Models(home);
+        var api = new LibraryApi(home, readers);
+        api.Map(app);
         site.Map(app);
 
         using (home.LockWriter())

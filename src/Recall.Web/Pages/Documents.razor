@@ -1,0 +1,174 @@
+@implements IDisposable
+
+<div class="page-head @(DocumentId == null ? "" : "mobile-hide")">
+    <h1 tabindex="-1">Documents <span class="count">@State.Current!.Documents</span></h1>
+    <div class="actions">
+        <FluentButton Appearance="Appearance.Stealth" Title="Refresh from storage" aria-label="Refresh from storage" OnClick="Refresh">
+            <Glyph Value="@(new I.ArrowClockwise())" />
+        </FluentButton>
+        @if (State.Current.Sources.Any(s => s.Folder))
+        {
+            <a class="button secondary" href="@State.Link("sync")"><Glyph Value="@(new I.ArrowSync())" Size="18px" />Preview sync</a>
+        }
+    </div>
+</div>
+@if (State.Current.Documents == 0 && DocumentId == null)
+{
+    <div class="empty panel">
+        <img src="/library.svg" alt="" width="210" height="140" />
+        <h2>No stored documents</h2>
+        <p>@(Api.CanManage ? "Add a file or a folder to get started." : "Open the launch link to add files to this collection.")</p>
+    </div>
+}
+else
+{
+    <div class="split panel @(DocumentId == null ? "list-open" : "reader-open")">
+        <aside class="catalogue" aria-label="Stored documents">
+            <div class="filter">
+                <Glyph Value="@(new I.Search())" Size="18px" />
+                <input type="search" placeholder="Filter by path…" aria-label="Filter by path" @bind="Memory.Filter" @bind:event="oninput" @bind:after="Filter" />
+            </div>
+            <div class="records" data-scroll="documents" aria-busy="@(loading ? "true" : "false")">
+                @if (error != null)
+                {
+                    <div class="alert">@error</div>
+                }
+                else if (page?.Total == 0)
+                {
+                    <div class="empty"><h3>No matching paths</h3><button class="inline-link" @onclick="Clear">Clear filter</button></div>
+                }
+                else if (page != null)
+                {
+                    @foreach (var doc in page.Documents)
+                    {
+                        <a @key="doc.DocumentId" class="record" aria-current="@(Selected == doc.DocumentId ? "true" : null)"
+                           href="@State.Link("documents/" + doc.DocumentId)" title="@doc.FullPath" @onclick="@(() => Memory.Selected = doc.DocumentId)">
+                            <FileIcon Name="@doc.Path" />
+                            <span class="row-text">
+                                <strong class="truncate">@FileName(doc.Path)</strong>
+                                <span class="truncate path" dir="rtl"><bdi>@Parent(doc.FullPath)</bdi></span>
+                            </span>
+                            <span class="rev">rev @doc.Revision</span>
+                        </a>
+                    }
+                }
+                else
+                {
+                    <div class="empty"><FluentProgressRing /></div>
+                }
+            </div>
+            @if (page != null)
+            {
+                <div class="pagination">
+                    <span aria-live="polite">@(page.Total > 50 ? $"{Memory.Offset + 1}–{Memory.Offset + page.Documents.Length} of {page.Total}" : Count(page.Total, "document"))</span>
+                    @if (page.Total > 50)
+                    {
+                        <button class="icon" aria-label="Previous page" disabled="@(Memory.Offset == 0)" @onclick="@(() => Move(Memory.Offset - 50))"><Glyph Value="@(new I.ChevronLeft())" Size="16px" /></button>
+                        <button class="icon" aria-label="Next page" disabled="@(page.NextOffset == null)" @onclick="@(() => Move(page.NextOffset ?? 0))"><Glyph Value="@(new I.ChevronRight())" Size="16px" /></button>
+                    }
+                </div>
+            }
+        </aside>
+        @if (Selected is { } id)
+        {
+            <Reader @key="(id, Anchor, refresh)" Id="@id" Anchor="@Anchor" />
+        }
+        else
+        {
+            <div class="empty"><Glyph Value="@(new I.DocumentSearch())" Size="44px" /><p>Select a document to read its stored text.</p></div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? DocumentId { get; set; }
+    [Parameter] public string? Anchor { get; set; }
+    DocumentState Memory => State.Documents;
+    DocumentList? page;
+    string? error;
+    bool loading, restore;
+    int request, refresh;
+    string? Selected => DocumentId ?? Memory.Selected;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        restore = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (restore)
+        {
+            restore = false;
+            await JS.InvokeVoidAsync("recall.restore", "documents");
+        }
+    }
+
+    async Task Refresh()
+    {
+        await State.Refresh();
+        await Load();
+        refresh++;
+    }
+
+    async Task Filter()
+    {
+        int current = ++request;
+        await Task.Delay(160);
+        if (current == request)
+        {
+            await Move(0);
+        }
+    }
+
+    async Task Clear()
+    {
+        Memory.Filter = "";
+        await Move(0);
+    }
+
+    async Task Move(int offset)
+    {
+        Memory.Offset = Math.Max(0, offset);
+        Memory.Selected = null;
+        if (DocumentId != null)
+        {
+            State.Navigate(State.Link("documents"), true);
+        }
+        await Load();
+    }
+
+    async Task Load()
+    {
+        int current = ++request;
+        loading = true;
+        error = null;
+        try
+        {
+            var result = await Api.Get($"{State.Scope}/documents?offset={Memory.Offset}&filter={Uri.EscapeDataString(Memory.Filter)}", Json.DocumentList);
+            if (current != request) return;
+            page = result;
+            if (Memory.Offset > 0 && page.Documents.Length == 0)
+            {
+                await Move(Memory.Offset - 50);
+                return;
+            }
+            if (!page.Documents.Any(d => d.DocumentId == Memory.Selected))
+            {
+                Memory.Selected = page.Documents.FirstOrDefault()?.DocumentId;
+            }
+        }
+        catch (RequestFailed e) when (current == request)
+        {
+            error = e.Message;
+        }
+        catch (RequestFailed) { }
+        finally
+        {
+            if (current == request) loading = false;
+        }
+    }
+
+    public void Dispose() => request++;
+}

@@ -90,7 +90,15 @@ internal sealed class ManagementAccess(Workspace home, string host, string impor
             await Error(context, 401, "unauthorized", "Reopen the launch link to manage this workspace.");
             return;
         }
-        await next(context);
+        try
+        {
+            await next(context);
+        }
+        catch (Exception e) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
+        {
+            ApiFailure failure = ApiFailure.Describe(e);
+            await Error(context, failure.Status, failure.Error.Code, failure.Message);
+        }
     }
 
     public static Task Error(HttpContext context, int status, string code, string message)

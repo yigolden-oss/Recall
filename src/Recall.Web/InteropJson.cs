@@ -13,6 +13,7 @@ namespace Recall.Web;
 [JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(long))]
 [JsonSerializable(typeof(JsonElement))]
+[JsonSerializable(typeof(Microsoft.AspNetCore.Components.NavigationOptions))]
 internal partial class InteropJson : JsonSerializerContext
 {
     // JSRuntime handles its reference types, but ordinary JS arguments need

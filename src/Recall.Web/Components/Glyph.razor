@@ -1,0 +1,6 @@
+<FluentIcon Value="Value" Color="Color.Custom" CustomColor="currentColor" Width="@Size" aria-hidden="true" />
+
+@code {
+    [Parameter, EditorRequired] public Icon Value { get; set; } = default!;
+    [Parameter] public string Size { get; set; } = "20px";
+}

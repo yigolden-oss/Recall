@@ -12,6 +12,7 @@ import time
 import unittest
 
 from cli import BIN, Cli
+from mcp import Server
 
 
 def free_port():
@@ -134,6 +135,57 @@ class Hosting(Web):
             self.assertEqual("br", headers["Content-Encoding"])
             self.assertEqual("text/javascript", headers["Content-Type"])
             self.assertNotIn("immutable", headers["Cache-Control"])
+
+
+class Reads(Web):
+    def test_knowledge(self):
+        folder = self.cwd / "source"
+        folder.mkdir()
+        for i in range(52):
+            (folder / f"{i:02}.txt").write_text("reading list")
+        text = "🕊" + "漢 " * 17000 + "\n\nDiscover an albatross.\n<em>Test</em>"
+        file = folder / "unique.txt"
+        file.write_text(text)
+        with self.serve():
+            self.assertFalse(self.api("/collections")["collections"])
+            a, b = ["/collections/" + self.data("collection", "create", name)["id"] for name in ["a", "b"]]
+            self.cli("add", "a", folder)
+            self.assertEqual(53, self.api(a)["documents"])
+            self.assertEqual(50, self.api(a + "/documents")["nextOffset"])
+            self.assertEqual(3, len(self.api(a + "/documents?offset=50")["documents"]))
+            doc, = self.api(a + "/documents?filter=UNI")["documents"]
+            self.assertEqual(str(file), doc["fullPath"])
+            ident = "/documents/" + doc["documentId"]
+            self.api(b + ident, status=404)
+            for path in ["/documents?offset=-1", "/documents?limit=500", ident + "?offset=1", ident + "?length=0"]:
+                self.api(a + path, status=400)
+            file.unlink()
+            first = self.api(a + ident)
+            end = self.api(a + ident + "?offset=32768&revision=1")
+            self.assertEqual(first["content"] + end["content"], text)
+            data = {"query": "albatross"}
+            hits = self.api(a + "/search", "POST", data)
+            self.assertEqual(hits, self.data("search", "a", "albatross"))
+            server = Server(self, "--collection", "a")
+            self.assertEqual(hits, server.call("search", **data))
+            server.close()
+            self.assertFalse(self.api(b + "/search", "POST", data)["results"])
+            hit = hits["results"][0]
+            chunk = "/chunks/" + hit["chunkId"]
+            self.assertEqual(hit, self.api(a + chunk)["chunk"])
+            self.api(b + chunk, status=404)
+            self.api(a + chunk + "?neighbors=11", status=400)
+            for invalid in [{}, {"query": ""}, {**data, "mode": "other"}, {**data, "limit": 1001}, b"{", {**data, "path": "/"}]:
+                self.api(a + "/search", "POST", invalid, status=400)
+            self.api(a + "/search", "POST", {**data, "mode": "hybrid"}, status=409)
+            file.write_text("revised")
+            self.cli("update", "a", file)
+            self.api(a + ident + "?revision=1", status=409)
+            self.api(a + chunk, status=404)
+            self.cli("collection", "remove", "a", "--yes")
+            self.cli("collection", "create", "a")
+            self.api(a, status=404)
+            self.api(a + "/search", "POST", data, status=404)
 
 
 if __name__ == "__main__":

@@ -9,4 +9,12 @@ public sealed record ApiError(string Code, string Message);
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(Access))]
 [JsonSerializable(typeof(ApiError))]
+[JsonSerializable(typeof(WorkspaceView))]
+[JsonSerializable(typeof(CollectionView))]
+[JsonSerializable(typeof(DocumentList))]
+[JsonSerializable(typeof(DocumentSlice))]
+[JsonSerializable(typeof(SearchRequest))]
+[JsonSerializable(typeof(Hits))]
+[JsonSerializable(typeof(Hit))]
+[JsonSerializable(typeof(PassageContext))]
 public partial class ApiJson : JsonSerializerContext;

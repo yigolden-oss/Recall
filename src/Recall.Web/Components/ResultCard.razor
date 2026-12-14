@@ -1,0 +1,76 @@
+@using System.Text.Json
+<article class="panel result">
+    <div class="row">
+        <span class="rank" aria-label="Rank @Rank">@Rank</span>
+        <FileIcon Name="@Item.Path" />
+        <div class="row-text">
+            <h3><a href="@Link">@Item.Path</a></h3>
+            <p class="muted">Rev @Item.Revision · @Reference(Item) @if (Item.Heading != null) { <span>· @Item.Heading</span> }</p>
+        </div>
+        <a class="inline-link" href="@Link">Open document <Glyph Value="@(new I.ArrowRight())" Size="16px" /></a>
+    </div>
+    @if (Context is { } context)
+    {
+        @foreach (var before in context.Before)
+        {
+            <p class="neighbor">@before.Content</p>
+        }
+    }
+    <p class="excerpt">@Item.Content</p>
+    @if (Context is { } expanded)
+    {
+        @foreach (var after in expanded.After)
+        {
+            <p class="neighbor">@after.Content</p>
+        }
+        @if (expanded.Before.Length + expanded.After.Length == 0)
+        {
+            <p class="muted">This is the only passage in the document.</p>
+        }
+    }
+    @if (message != null) { <p class="alert">@message</p> }
+    <div class="result-actions">
+        <button @onclick="Expand" disabled="@(busy || message != null)" aria-expanded="@(Context != null ? "true" : "false")">
+            <Glyph Value="@(new I.TextAlignLeft())" Size="17px" />@(Context == null ? "Show context" : "Hide context")
+        </button>
+        <button @onclick="Copy"><Glyph Value="@(new I.Copy())" Size="17px" />Copy citation</button>
+        <button @onclick="@(() => showJson = !showJson)" aria-expanded="@(showJson ? "true" : "false")">
+            <Glyph Value="@(new I.Code())" Size="17px" />@(showJson ? "Hide JSON" : "View JSON")
+        </button>
+    </div>
+    @if (showJson)
+    {
+        <pre tabindex="0">@JsonSerializer.Serialize(Item, Pretty.Hit)</pre>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired] public Hit Item { get; set; } = default!;
+    [Parameter] public int Rank { get; set; }
+    static readonly ApiJson Pretty = new(new JsonSerializerOptions(ApiJson.Default.Options) { WriteIndented = true });
+    string Link => State.Link($"documents/{Item.DocumentId}#{Item.ChunkId}");
+    PassageContext? Context => State.Search.Expanded.GetValueOrDefault(Item.ChunkId);
+    bool showJson, busy;
+    string? message;
+
+    Task Copy() => State.Copy($"{Item.Collection} / {Item.Path} (rev {Item.Revision}, {Reference(Item)}) {Item.Heading}\n{Item.Content}\n[{Item.DocumentId} {Item.ChunkId}]", "Citation");
+
+    async Task Expand()
+    {
+        var expanded = State.Search.Expanded;
+        if (expanded.Remove(Item.ChunkId)) return;
+        busy = true;
+        try
+        {
+            expanded[Item.ChunkId] = await Api.Get($"{State.Scope}/chunks/{Item.ChunkId}?neighbors=2", Json.PassageContext);
+        }
+        catch (RequestFailed e)
+        {
+            message = e.Code == "not_found" ? "The stored passage changed. Run the search again." : e.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

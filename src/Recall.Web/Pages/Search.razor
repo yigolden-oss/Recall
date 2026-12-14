@@ -1,0 +1,127 @@
+@implements IDisposable
+
+<div class="page-head"><h1 tabindex="-1">Search</h1></div>
+<form class="search-form panel" @onsubmit="Run" @onsubmit:preventDefault>
+    <label class="field query">
+        <span>Query</span>
+        <span class="filter">
+            <Glyph Value="@(new I.Search())" />
+            <input type="search" @bind="Memory.Query" @bind:event="oninput" placeholder="Find a passage in @State.Current!.Name…" maxlength="8192" autocomplete="off" required />
+        </span>
+    </label>
+    <label class="field">
+        <span>Mode</span>
+        <select @bind="Memory.Mode">
+            <option value="">Auto</option>
+            <option value="keyword">Keyword</option>
+            <option value="semantic">Semantic</option>
+            <option value="hybrid">Hybrid</option>
+        </select>
+    </label>
+    <label class="field">
+        <span>Limit</span>
+        <input type="number" @bind="Memory.Limit" min="1" max="1000" required />
+    </label>
+    <button type="submit" class="button primary" disabled="@loading">
+        <Glyph Value="@(new I.Search())" Size="18px" /> @(loading ? "Searching…" : "Search")
+    </button>
+    @if (!State.Library!.HybridAvailable && Memory.Mode is "semantic" or "hybrid")
+    {
+        <p class="hint">@State.Library.Reason <a href="/models" class="inline-link">View models</a></p>
+    }
+</form>
+@if (error != null)
+{
+    <div class="alert" role="alert">
+        <Glyph Value="@(new I.Warning())" /> @error
+        <a href="@(State.Library!.IndexStatus == "ready" ? "/models" : State.Link("info"))">@(State.Library.IndexStatus == "ready" ? "Models" : "Collection")</a>
+    </div>
+}
+else if (loading)
+{
+    <div class="empty" role="status"><FluentProgressRing />Searching stored passages…</div>
+}
+else if (Memory.Results is { } result)
+{
+    <div class="results" data-scroll="results">
+        <div class="result-info" role="status">
+            <strong>@Count(result.Results.Length, "passage")</strong>
+            <span class="badge">@ModeName(result.Mode)</span>
+            @if (result.Incomplete)
+            {
+                <div class="alert">Indexing is incomplete. Some results may be missing. <a href="@State.Link("info")">Check index</a></div>
+            }
+            else if (!string.IsNullOrEmpty(result.Reason))
+            {
+                <span class="muted">@(State.Library!.Reason ?? result.Reason) <a class="inline-link" href="/models">Models</a></span>
+            }
+        </div>
+        @if (result.Results.Length == 0)
+        {
+            <div class="empty"><Glyph Value="@(new I.DocumentSearch())" Size="40px" /><h2>No matching passages</h2><p>Try a different phrase or search mode.</p></div>
+        }
+        else
+        {
+            @for (int i = 0; i < result.Results.Length; i++)
+            {
+                Hit hit = result.Results[i];
+                <ResultCard @key="hit" Item="hit" Rank="@(i + 1)" />
+            }
+        }
+    </div>
+}
+else
+{
+    <div class="empty">
+        <div class="symbol"><Glyph Value="@(new I.DocumentSearch())" Size="38px" /></div>
+        <h2>Search stored passages</h2>
+        <p>Find text in @State.Current.Name and open the exact passage an agent would receive.</p>
+        <p>Auto uses @(State.Library.HybridAvailable ? "hybrid" : "keyword") search. <a class="inline-link" href="/models">View models</a></p>
+    </div>
+}
+
+@code {
+    SearchState Memory => State.Search;
+    bool loading, disposed;
+    string? error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Memory.Results != null)
+        {
+            await JS.InvokeVoidAsync("recall.restore", "results");
+        }
+    }
+
+    async Task Run()
+    {
+        if (loading) return;
+        if (string.IsNullOrWhiteSpace(Memory.Query))
+        {
+            error = "Enter a search query.";
+            return;
+        }
+        loading = true;
+        error = null;
+        Memory.Results = null;
+        Memory.Expanded.Clear();
+        var request = new SearchRequest(Memory.Query.Trim(), Memory.Mode == "" ? null : Memory.Mode, Memory.Limit);
+        try
+        {
+            var result = await Api.Post($"{State.Scope}/search", request, Json.SearchRequest, Json.Hits);
+            if (disposed) return;
+            Memory.Submitted = request.Query;
+            Memory.Results = result;
+        }
+        catch (RequestFailed ex)
+        {
+            error = ex.Code == "unavailable" ? State.Library?.Reason ?? ex.Message : ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    public void Dispose() => disposed = true;
+}

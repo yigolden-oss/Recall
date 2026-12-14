@@ -14,6 +14,8 @@ public static class Id
     public static string New(string type) => $"{type}_{Guid.NewGuid():N}";
 }
 
+public sealed class RevisionChangedException : InvalidOperationException;
+
 public interface IStore
 {
     Collection[] Collections();
@@ -25,7 +27,7 @@ public interface IStore
     HashSet<string> CurrentChunks(string[] scope, string[] ids);
     Citation[] Citations(string[] scope, string[] chunks);
     int ChunkCount();
-    DocumentRange? Range(string[] scope, string id, int offset, int length);
+    DocumentRange? Range(string[] scope, string id, int offset, int length, int? expectedRevision = null);
     Citation[] Neighbors(string[] scope, string id, int count);
     void Acknowledge(long sequence);
     Stored Load(string documentId);

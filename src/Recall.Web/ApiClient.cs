@@ -1,0 +1,117 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
+using Microsoft.JSInterop;
+
+using Recall.Web.Contracts;
+
+namespace Recall.Web;
+
+internal sealed class RequestFailed(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
+internal sealed class ApiClient(HttpClient http, Browser js) : IDisposable
+{
+    private string? _token;
+    private DotNetObjectReference<ApiClient>? _listener;
+    public bool CanManage => _token != null;
+    public bool Remembered { get; private set; }
+    public bool Offline { get; private set; }
+    public event Action? Changed;
+
+    public async Task Connect()
+    {
+        string? launch = await js.InvokeAsync<string?>("recall.takeLaunch");
+        Access access = await Send("access", ApiJson.Default.Access, bearer: launch ?? _token);
+        _listener ??= DotNetObjectReference.Create(this);
+        await js.InvokeVoidAsync("recall.bind", access.WorkspaceId, _listener);
+        string? saved = await js.InvokeAsync<string?>("recall.read", "token");
+        if (launch == null && _token == null && saved != null)
+        {
+            access = await Send("access", ApiJson.Default.Access, bearer: saved);
+        }
+        _token = access.Mode == "manage" ? launch ?? _token ?? saved : null;
+        Remembered = saved != null && await Remember(_token != null) && _token != null;
+        Changed?.Invoke();
+    }
+
+    public async Task<bool> Remember(bool enabled)
+    {
+        bool success = await js.InvokeAsync<bool>("recall.save", "token", enabled ? _token : null);
+        Remembered = success && enabled;
+        Changed?.Invoke();
+        return success;
+    }
+
+    [JSInvokable]
+    public void Forget()
+    {
+        _token = null;
+        Remembered = false;
+        Changed?.Invoke();
+    }
+
+    public async Task SignOut()
+    {
+        Forget();
+        await js.InvokeVoidAsync("recall.forget");
+    }
+
+    public Task<T> Get<T>(string path, JsonTypeInfo<T> result) => Send(path, result);
+
+    public Task<T> Post<T, TBody>(string path, TBody body, JsonTypeInfo<TBody> input, JsonTypeInfo<T> result)
+        => Send(path, result, HttpMethod.Post, JsonContent.Create(body, input));
+
+    public Task<T> Write<T>(string path, JsonTypeInfo<T> result, HttpContent? content = null, bool delete = false)
+        => Send(path, result, delete ? HttpMethod.Delete : HttpMethod.Post, content,
+            _token ?? throw new RequestFailed("unauthorized", "Reopen the launch link to manage this workspace."));
+
+    private async Task<T> Send<T>(string path, JsonTypeInfo<T> result, HttpMethod? method = null, HttpContent? content = null, string? bearer = null)
+    {
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Get, "api/" + path) { Content = content };
+        request.SetBrowserRequestMode(BrowserRequestMode.SameOrigin);
+        request.SetBrowserRequestOption("redirect", "error");
+        if (bearer is { Length: 43 } && bearer.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        }
+
+        try
+        {
+            using HttpResponseMessage response = await http.SendAsync(request);
+            if (Offline)
+            {
+                Offline = false;
+                Changed?.Invoke();
+            }
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                await SignOut();
+            }
+            if (!response.IsSuccessStatusCode)
+            {
+                ApiError? error = await response.Content.ReadFromJsonAsync(ApiJson.Default.ApiError);
+                throw new RequestFailed(error?.Code ?? "request_failed", error?.Message ?? "Request failed.");
+            }
+            return await response.Content.ReadFromJsonAsync(result) ?? throw new JsonException();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            Offline = true;
+            Changed?.Invoke();
+            throw new RequestFailed("offline", "Server unavailable. Check that recall serve is still running.");
+        }
+        catch (JsonException)
+        {
+            throw new RequestFailed("response", "Unexpected server response. Reload the workspace.");
+        }
+    }
+
+    public void Dispose() => _listener?.Dispose();
+}

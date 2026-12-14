@@ -1,0 +1,14 @@
+@{
+    var ext = Path.GetExtension(Name).ToLowerInvariant();
+    string type = ext == ".pdf" ? "PDF" : ext == ".txt" ? "TXT" : "MD";
+}
+<span class="file-icon @type" title="@type">
+    <svg viewBox="0 0 28 32" width="28" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+        <path d="M4.5 4.5a3 3 0 013-3h10l7 7v19a3 3 0 01-3 3h-14a3 3 0 01-3-3z" fill="currentColor" fill-opacity=".06" />
+        <path d="M17.5 1.5v5a2 2 0 002 2h5M9 10h4.5M9 14h11" stroke-linecap="round" />
+    </svg>
+    <b>@type</b>
+</span>
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}
