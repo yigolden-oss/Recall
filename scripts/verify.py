@@ -91,7 +91,7 @@ def verify_bundle(browser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true", help="Include real model, upgrade and strace checks")
-    parser.add_argument("--benchmark", action="store_true", help="Benchmark all three profiles after the full checks")
+    parser.add_argument("--benchmark", action="store_true", help="Benchmark keyword, both E5 revisions and Qwen3 if installed")
     parser.add_argument("--bundle", action="store_true", help="Also verify the optional archive containing local models")
     parser.add_argument("--browser", action="store_true", help="Run Playwright using Chromium by default, or Firefox with RECALL_TEST_BROWSER=firefox")
     args = parser.parse_args()
@@ -117,8 +117,15 @@ def main():
             subprocess.run([sys.executable, ROOT / "tests/integration" / (test + ".py"), "-v"],
                            env=env, cwd=install.parent, check=True)
         if args.benchmark:
-            for revision in ["keyword", "int8-v1", "fp32-v1"]:
-                subprocess.run([sys.executable, ROOT / "tests/benchmark/run.py", revision],
+            profiles = ["keyword", "int8-v1", "fp32-v1"]
+            qwen = "qwen3-embedding-0.6b@int8-v1"
+            package = Path(env["RECALL_TEST_MODELS"]).joinpath(*qwen.split("@"))
+            if package.exists():
+                profiles.append(qwen)
+            else:
+                print(f"Skipping benchmark {qwen}: no package at {package}", flush=True)
+            for profile in profiles:
+                subprocess.run([sys.executable, ROOT / "tests/benchmark/run.py", profile],
                                env=env, cwd=install.parent, check=True)
 
 
